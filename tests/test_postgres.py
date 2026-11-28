@@ -41,7 +41,21 @@ class PostgresTests(unittest.TestCase):
         cls.addClassCleanup(cls.cleanup)
         cls.db_admin = make_conninfo(ADMIN_DSN, dbname=cls.database)
         cls.dsn = [make_conninfo(cls.db_admin, user=role,password=cls.password) for role in cls.roles]
-        cls.migrations = migrate(cls.db_admin)
+        # Apply released v0.8 schema first, preserve populated rows on 002 upgrade.
+        from unittest.mock import patch
+        from bastion.pg_admin import migration_files
+        files=migration_files()
+        with patch('bastion.pg_admin.migration_files',return_value={1:files[1]}):
+            self_v1=migrate(cls.db_admin)
+        with psycopg.connect(cls.db_admin) as db:
+            db.execute("INSERT INTO bastion.identities(token_hash,tenant,subject,role,expires,id,policy) "
+                       "VALUES('upgrade-hash','upgrade-check','old-operator','admin',%s,'upgrade-id',%s)",
+                       (time.time()+86400,'{"groups":["*"],"max_sensitivity":"restricted","assigned_only":false}'))
+            db.execute("INSERT INTO bastion.sessions(token_hash,identity_hash,csrf,expires,id,tenant) "
+                       "VALUES('upgrade-cookie','upgrade-hash','upgrade-csrf',%s,'upgrade-session','upgrade-check')",
+                       (time.time()+3600,))
+        cls.migrations=migrate(cls.db_admin)
+        assert cls.migrations[1]==self_v1[1]
         bind(cls.db_admin,'alpha',cls.roles[0])
         bind(cls.db_admin,'beta',cls.roles[1])
 
@@ -61,6 +75,13 @@ class PostgresTests(unittest.TestCase):
         store = PostgresStore(dsn,['alpha','beta'][index],pool_size=4)
         self.addCleanup(store.close)
         return store
+
+    def test_00_pg_upgrade_v08_preserves_lab_session(self):
+        with self.psycopg.connect(self.db_admin) as db:
+            self.assertEqual(db.execute("SELECT subject,auth_method,oidc_issuer,oidc_sub FROM bastion.identities "
+                                       "WHERE tenant='upgrade-check'").fetchone(),('old-operator','lab',None,None))
+            self.assertEqual(db.execute("SELECT token_hash,auth_method,acr,policy_digest FROM bastion.sessions "
+                                       "WHERE tenant='upgrade-check'").fetchone(),('upgrade-cookie','lab',None,None))
 
     def test_01_migrations_and_role_rejection(self):
         from bastion.pg_admin import migrate, bind
@@ -254,6 +275,58 @@ class PostgresTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_06_pg_oidc_and_rls(self):
+        from tools.oidc_fixture import Provider
+        from urllib.parse import urlsplit, parse_qs
+        store=self.store()
+        token=store.identity('alpha','old-lab-human','admin')
+        with tempfile.TemporaryDirectory() as directory:
+            provider=Provider(directory)
+            try:
+                with __import__('bastion.server',fromlist=['Server']).Server(('127.0.0.1',0),store) as server:
+                    server.federation=provider.federation(store,f'http://127.0.0.1:{server.server_port}/api/v1/oidc/callback')
+                    thread=threading.Thread(target=server.serve_forever,daemon=True)
+                    thread.start()
+                    def call(path,method='GET',body=None,headers=None):
+                        conn=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=10)
+                        try:
+                            conn.request(method,path,json.dumps(body) if body is not None else None,
+                                         {'Content-Type':'application/json',**(headers or {})})
+                            r=conn.getresponse()
+                            return r.status,r.getheaders(),r.read()
+                        finally:
+                            conn.close()
+                    try:
+                        self.assertEqual(call('/api/v1/assets',headers={'Authorization':'Bearer '+token})[0],401)
+                        status,headers,raw=call('/api/v1/oidc/start','POST',{})
+                        self.assertEqual(status,200)
+                        url=urlsplit(json.loads(raw)['authorization_url'])
+                        flow=next(v.split(';')[0] for k,v in headers if k.lower()=='set-cookie')
+                        conn=http.client.HTTPSConnection(url.hostname,url.port,context=provider.context,timeout=10)
+                        conn.request('GET',url.path+'?'+url.query)
+                        response=conn.getresponse()
+                        location=urlsplit(response.getheader('Location'));response.read();conn.close()
+                        status,headers,_=call(location.path+'?'+location.query,headers={'Cookie':flow})
+                        self.assertEqual(status,303)
+                        self.assertEqual(dict(headers)['Location'],'/')
+                        cookie=next(v.split(';')[0] for k,v in headers if k.lower()=='set-cookie' and v.startswith('bg_session='))
+                        status,_,raw=call('/api/v1/session',headers={'Cookie':cookie})
+                        self.assertEqual(status,200)
+                        principal=json.loads(raw)
+                        self.assertEqual(principal['auth_method'],'oidc')
+                        self.assertEqual(principal['tenant'],'alpha')
+                        self.assertEqual(call('/api/v1/assets','POST',{'hostname':'pg-oidc','os':'Linux'},
+                                              {'Cookie':cookie,'X-CSRF-Token':principal['csrf']})[0],200)
+                        with self.psycopg.connect(self.dsn[1]) as db:
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM bastion.federated_policy").fetchone()[0],0)
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM bastion.identities WHERE auth_method='oidc'").fetchone()[0],0)
+                            self.assertEqual(db.execute("SELECT COUNT(*) FROM bastion.sessions WHERE auth_method='oidc'").fetchone()[0],0)
+                    finally:
+                        server.shutdown()
+                        thread.join()
+            finally:
+                provider.close()
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # Архитектура локального контура
 
-Версия 0.8.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.9.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
@@ -47,7 +47,7 @@ HTTP-клиенты используют случайные ключи; БД х�
 
 ## Разделение при дальнейшем развитии
 
-Следующий этап вводит PostgreSQL migrations/RLS и корпоративный OIDC. После этого ingestion, analytics и response выделяются в отдельные процессы с workload identities. Перенос UI на TypeScript/React и transport на Go/Rust не должен менять инварианты, проверенные контрактными тестами. Обратная совместимость локальных маршрутов не гарантируется до версии 1.0; целевые пути из RFP будут введены отдельно.
+PostgreSQL migrations/RLS и OIDC lab уже введены. Следующим этапом ingestion, analytics и response выделяются в отдельные процессы с workload identities. Перенос UI на TypeScript/React и transport на Go/Rust не должен менять инварианты, проверенные контрактными тестами. Обратная совместимость локальных маршрутов не гарантируется до версии 1.0; целевые пути из RFP будут введены отдельно.
 
 ## Изменения identity в 0.2.0
 
@@ -86,3 +86,11 @@ CLI backup открывает существующий источник read-onl
 - Все коллекции получают cursor pagination; findings глобально по приоритету с ограниченным heap, но просмотром всех видимых находок. Межстраничная согласованность не гарантирована при конкурентном изменении данных. Экспорт доказательств целиком использует единый snapshot.
 
 См. [runbook PostgreSQL](runbooks/POSTGRESQL.md).
+
+## Enterprise Identity (0.9.0)
+
+- Опциональный single issuer/confidential client на tenant; PostgreSQL сохраняет отдельный DB login. SQLite schema 4, PG 002. OIDC-процесс закреплён за одним tenant.
+- Временный in-memory flow (5 мин, не более 256) содержит S256 verifier, nonce, state и random browser-bound cookie. Callback одноразовый, только exact loopback, обмен по HTTPS без redirects или ambient proxy. JWT RS256 verifier использует библиотеку PyJWT и только JWKS pinned issuer origin. Проверяются iss, aud/azp, nonce, exp/iat/auth_time, acr и явный sub mapping.
+- Offline Ed25519 policy signature и digest, revision monotonic, expiration, неменяемый issuer/client_id и subject binding. Активация новой версии в одной write-транзакции обновляет роли/scopes, закрывает старые сеансы и пишет audit/outbox. Отозванная identity не восстанавливается автоматически. Rollback содержания — новая подписанная revision.
+- Crypto ID/access/refresh tokens IdP не сохраняются; local session — random HttpOnly SameSite cookie с хешем в БД, CSRF, idle и абсолютным TTL (до 900 сек; также ограничен ID token exp/auth_time/expiry политики). Высокорисковые операции требуют auth_time не старше 300 сек, новый вход max_age=0 + prompt=login. Lab human fallback для федеративного tenant запрещён; collector сохраняет только свой scoped bearer.
+- Это не полноценная промышленная IAM: не реализованы refresh rotation, SCIM, back-channel logout, динамическая доставка политик и публичный TLS transport. IdP обязан гарантировать, что разрешённые acr действительно означают MFA.

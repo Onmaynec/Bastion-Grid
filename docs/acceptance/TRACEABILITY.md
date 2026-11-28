@@ -1,23 +1,23 @@
-# Матрица реализации 0.8.0
+# Матрица реализации 0.9.0
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
 | Требование | Состояние | Локальные тесты |
 |---|---|---|
-| IAM-001 | not_implemented |  |
-| IAM-002 | partial_lab | test_revocation_invalidates_cookie, test_logout_invalidates_session |
-| IAM-003 | not_implemented |  |
-| IAM-004 | partial_lab | test_asset_group_and_sensitivity_filter, test_assigned_only_cases_and_related_objects |
-| IAM-005 | not_implemented |  |
+| IAM-001 | partial_lab | test_oidc_real_code_exchange_and_policy, test_oidc_state_cookie_pkce_replay_and_expiry, test_oidc_invalid_claims_and_signatures, test_oidc_discovery_and_tls |
+| IAM-002 | partial_lab | test_revocation_invalidates_cookie, test_logout_invalidates_session, test_oidc_idle_absolute_and_no_lab_fallback |
+| IAM-003 | partial_lab | test_oidc_privileged_freshness_and_reauth, test_oidc_invalid_claims_and_signatures |
+| IAM-004 | partial_lab | test_asset_group_and_sensitivity_filter, test_assigned_only_cases_and_related_objects, test_oidc_real_code_exchange_and_policy |
+| IAM-005 | partial_lab | test_signed_policy_activation_rollback_and_revocation |
 | IAM-006 | partial_lab | test_approval_quorum_and_no_execution, test_self_approval_even_if_role_elevated |
 | IAM-007 | not_implemented |  |
 | IAM-008 | not_implemented |  |
-| IAM-009 | partial_lab | test_revocation_immediate, test_rotation_invalidates_all_target_cookies_and_old_bearer |
-| IAM-010 | partial_lab | test_sessions_list_hides_secrets, test_revoke_one_session_keeps_other |
+| IAM-009 | partial_lab | test_revocation_immediate, test_rotation_invalidates_all_target_cookies_and_old_bearer, test_signed_policy_activation_rollback_and_revocation |
+| IAM-010 | partial_lab | test_sessions_list_hides_secrets, test_revoke_one_session_keeps_other, test_oidc_idle_absolute_and_no_lab_fallback |
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another |
@@ -193,7 +193,7 @@
 | OPS-006 | not_implemented |  |
 | OPS-007 | not_implemented |  |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
+| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
 | OPS-012 | not_implemented |  |

@@ -128,7 +128,7 @@ class Store:
             db.close()
 
     def identity(self, tenant, subject, role, lifetime=86400):
-        require(role in ROLES)
+        require(role in ROLES and not subject.startswith('oidc:'))
         token = secrets.token_urlsafe(32)
         with self.tx() as db:
             db.execute('INSERT INTO identities(token_hash,tenant,subject,role,expires,revoked,id,version,policy) '
@@ -140,7 +140,7 @@ class Store:
     def authenticate(self, token):
         key = hashlib.sha256(token.encode()).hexdigest()
         with self.connect() as db:
-            row = db.execute('SELECT * FROM identities WHERE token_hash=? AND revoked=0 AND expires>?',
+            row = db.execute("SELECT * FROM identities WHERE token_hash=? AND revoked=0 AND expires>? AND auth_method='lab'",
                              (key, time.time())).fetchone()
         require(row is not None, 'unauthorized', 'Требуется действующая учётная запись', 401)
         return dict(row)
@@ -152,10 +152,26 @@ class Store:
                          (p['token_hash'], p['tenant'], time.time())).fetchone()
         require(row is not None and row['version'] == p.get('version') and row['role'] == p['role']
                 and row['policy'] == p.get('policy'), 'unauthorized', 'Учётная запись изменилась; повторите вход', 401)
+        if row['auth_method']=='lab' and row['role']!='collector':
+            require(not db.execute('SELECT 1 FROM federated_policy WHERE tenant=?',(row['tenant'],)).fetchone(),
+                    'unauthorized','Для этого тенанта требуется OIDC',401)
+        if row['auth_method']=='oidc':
+            require(p.get('session_id'), 'unauthorized', 'OIDC требует сеанс', 401)
         if p.get('session_id'):
-            session = db.execute('SELECT 1 FROM sessions WHERE id=? AND identity_hash=? AND expires>?',
+            session = db.execute('SELECT * FROM sessions WHERE id=? AND identity_hash=? AND expires>?',
                                  (p['session_id'], p['token_hash'], time.time())).fetchone()
-            require(session is not None, 'unauthorized', 'Сеанс завершён', 401)
+            self.check_session(db, row, session)
+
+    def check_session(self, db, identity, session):
+        now = time.time()
+        valid = (session is not None and session['auth_method'] == identity['auth_method']
+                 and min(session['expires'], identity['expires']) > now and not identity['revoked'])
+        if valid and identity['auth_method'] == 'oidc':
+            policy = db.execute('SELECT * FROM federated_policy WHERE tenant=?', (identity['tenant'],)).fetchone()
+            valid = (policy is not None and session['policy_digest'] == policy['digest']
+                     and policy['expires'] > now and session['idle_seconds'] is not None
+                     and session['last_seen']+session['idle_seconds'] > now)
+        require(valid, 'unauthorized', 'Сеанс завершён', 401)
 
     def authorize(self, p, permission):
         if (permission not in ROLES[p['role']] or
@@ -163,6 +179,12 @@ class Store:
             with self.tx() as db:
                 self.audit(db, p, 'access.denied', permission, {'decision': 'deny', 'policy_version': 1})
             raise Problem(403, 'forbidden', 'Недостаточно полномочий')
+        if p.get('auth_method')=='oidc' and permission in {'asset','rule','publish','identity','request','approve','audit'}:
+            auth_time=p.get('auth_time')
+            if type(auth_time) not in (int,float) or not 0<=time.time()-auth_time+10<=310:
+                with self.tx() as db:
+                    self.audit(db,p,'access.denied',permission,{'decision':'deny','reason':'reauth_required'})
+                raise Problem(403,'reauth_required','Подтвердите MFA повторным входом через SSO')
 
     def audit(self, db, p, action, resource, details=None):
         row = db.execute('SELECT hash FROM audit WHERE tenant=? ORDER BY seq DESC LIMIT 1',

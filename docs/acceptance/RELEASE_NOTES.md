@@ -1,11 +1,11 @@
-## BASTION GRID 0.8.0 — Storage Foundation
+## BASTION GRID 0.9.0 — Enterprise Identity
 
-- SQLite Local Lab остаётся default; введён опциональный PostgreSQL 16+ lab-профиль с pool, RLS FORCE, tenant-local counters и отдельным versioned schema ledger.
-- RLS привязывает LOGIN к tenant через session_user, независимо от HTTP tenant и GUC. Составные FK защищают sessions, detections, sources.
-- Offline SQLite schema 3 → PostgreSQL: контрольные суммы всех 11 исходных таблиц, сохранение последовательностей и проверка audit/evidence.
-- Cursor pagination всех коллекций, transactional outbox без внешнего dispatch; сохранены 12 разделов консоли.
-- Публикация проверенного source archive только после Linux/Windows, Chromium, PostgreSQL integration (изоляция/импорт/restore), dependency audit и контроля версии.
+- OIDC/SSO (Authorization Code + PKCE S256) для SQLite и PostgreSQL lab: HTTPS discovery/JWKS, RS256 и строгая проверка ID token, state/nonce/browser-bound callback.
+- MFA assurance по acr/auth_time, свежая re-auth для привилегий, idle/absolute session TTL, отзыв и явное восстановление.
+- Ed25519 signed issuer/sub→role/ABAC mapping, версия/digest и atomic activation; запрет OIDC human lab fallback и rollback.
+- SQLite schema 4 и PostgreSQL 002, обновление без потери старых данных. UI показывает SSO/assurance; OpenAPI 46 операций.
+- CI: Windows/Linux, real HTTPS fixture, PostgreSQL RLS/upgrade/restore, Chromium 12 разделов и SSO, dependency audit, проверка версии и публикация.
 
-[PostgreSQL runbook](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/POSTGRESQL.md)
+[Настройка OIDC](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/OIDC.md).
 
-Это лабораторный prerelease. Production OIDC, TLS, HA, broker, agent execution, performance и формальная приёмка OMEGA R2 не заявляются.
+Лабораторный prerelease. Не подтверждены внешняя IdP interoperability, production TLS, refresh/SCIM/back-channel logout, performance, полная приёмка OMEGA R2. Реагирование на устройствах отключено.

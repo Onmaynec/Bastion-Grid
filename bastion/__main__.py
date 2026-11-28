@@ -22,6 +22,8 @@ def main():
     serve = sub.add_parser('serve', help='Запустить только локальный стенд')
     serve.add_argument('--lab', action='store_true', required=True)
     serve.add_argument('--port', type=int, default=8080)
+    serve.add_argument('--oidc-policy', help='Подписанный файл политики; включает OIDC')
+    serve.add_argument('--oidc-public-key', help='Доверенный публичный Ed25519 PEM')
     verify_cmd = sub.add_parser('verify', help='Независимая проверка экспорта')
     verify_cmd.add_argument('bundle')
     verify_cmd.add_argument('--checkpoint')
@@ -30,6 +32,12 @@ def main():
     revoke = sub.add_parser('revoke', help='Отозвать лабораторную учётную запись')
     revoke.add_argument('tenant')
     revoke.add_argument('subject')
+    restore=sub.add_parser('restore-oidc',help='Локальное восстановление отозванной OIDC identity')
+    restore.add_argument('--tenant',required=True)
+    restore.add_argument('--subject',required=True)
+    restore.add_argument('--policy',required=True)
+    restore.add_argument('--public-key',required=True)
+    restore.add_argument('--reason',required=True)
     args = parser.parse_args()
     os.umask(0o077)
     if args.command == 'verify':
@@ -53,7 +61,7 @@ def main():
         dsn = os.environ.get('BASTION_POSTGRES_DSN')
         if not dsn or not args.bound_tenant:
             parser.error('PostgreSQL requires BASTION_POSTGRES_DSN and --bound-tenant')
-        if args.command in {'init','revoke'} and args.tenant != args.bound_tenant:
+        if args.command in {'init','revoke','restore-oidc'} and args.tenant != args.bound_tenant:
             parser.error('Tenant must match --bound-tenant')
         try:
             from .postgres import PostgresStore
@@ -86,12 +94,42 @@ def run_command(args, parser, store):
         print(f'Ключи на 24 часа: {output}. Вход в UI — ключ operator. Это не production identity.')
     elif args.command == 'serve':
         from .server import Server
-        with Server(('127.0.0.1', args.port), store) as server:
+        federation=None
+        if args.oidc_policy or args.oidc_public_key:
+            if not args.oidc_policy or not args.oidc_public_key or not 1<=args.port<=65535:
+                parser.error('OIDC требует policy, public key и фиксированный loopback port')
+            try:
+                from .oidc_policy import load_signed
+                from .oidc import Federation
+                from cryptography.exceptions import InvalidSignature
+                document,digest=load_signed(args.oidc_policy,args.oidc_public_key)
+                federation=Federation(store,document,digest,os.environ.get('BASTION_OIDC_CLIENT_SECRET'),
+                                      f'http://127.0.0.1:{args.port}/api/v1/oidc/callback')
+            except ImportError:
+                parser.error('Установите requirements-oidc.txt')
+            except (OSError,ValueError,TypeError,Problem,InvalidSignature,sqlite3.Error):
+                parser.error('OIDC не запущен: проверьте подпись, срок, issuer, ключ и хранилище')
+        with Server(('127.0.0.1', args.port), store, federation) as server:
+            if federation:
+                print('OIDC включён: человеческие lab-ключи тенанта отключены')
             print(f'BASTION GRID • local lab • http://127.0.0.1:{server.server_port}', flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
+    elif args.command == 'restore-oidc':
+        try:
+            from .oidc_policy import load_signed,restore_identity
+            from cryptography.exceptions import InvalidSignature
+            document,digest=load_signed(args.policy,args.public_key)
+            if document['tenant']!=args.tenant:
+                raise ValueError('tenant mismatch')
+            restore_identity(store,document,digest,args.subject,args.reason)
+        except ImportError:
+            parser.error('Установите requirements-oidc.txt')
+        except (OSError,ValueError,TypeError,Problem,InvalidSignature,sqlite3.Error):
+            parser.error('Не удалось восстановить OIDC identity; проверьте активную политику и subject')
+        print('OIDC identity восстановлена; требуется новый вход с MFA')
     elif args.command == 'revoke':
         with store.tx() as db:
             db.execute('DELETE FROM sessions WHERE identity_hash IN (SELECT token_hash FROM identities '

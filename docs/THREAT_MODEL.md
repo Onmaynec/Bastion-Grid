@@ -4,14 +4,14 @@
 
 | Угроза | Реализованная мера | Проверка | Остаток |
 |---|---|---|---|
-| Подмена tenant в JSON | Закрытая схема и scope из identity | test_tenant_from_server_only | Нет PostgreSQL RLS |
+| Подмена tenant в JSON | Закрытая схема и scope из identity | test_tenant_from_server_only | PostgreSQL RLS FORCE; SQLite — application enforcement |
 | IDOR по известному чужому ID | Tenant в SQL и одинаковый 404 | test_cross_tenant_transition | Добавлен ABAC по связанным объектам; полного property-based suite RFP нет |
-| Кража устаревшего сеанса | TTL и проверка revocation в каждом запросе | test_revocation_invalidates_cookie | Ротация lab key и отзыв сеансов есть; OIDC refresh rotation нет |
+| Кража устаревшего сеанса | TTL и проверка revocation в каждом запросе | test_revocation_invalidates_cookie | OIDC idle/absolute TTL и отзыв; refresh/back-channel logout отсутствуют |
 | CSRF и DNS rebinding | CSRF, SameSite, Origin, Host allowlist | test_csrf, test_cross_origin_and_host | Только HTTP loopback |
 | Повтор сообщения | Unique scoped key + content digest | test_concurrent_dedup | Нет broker replay/partition fault tests |
 | Потеря части batch | Одна SQL-транзакция | test_invalid_batch_is_atomic | Нет испытаний power loss |
 | Перезапись изменения кейса | If-Match | test_state_machine_version_and_reason | Нет распределённых писателей |
-| Самосогласование | Сравнение субъектов, независимые 2 голоса | test_self_approval_even_if_role_elevated | Нет MFA assurance |
+| Самосогласование | Сравнение субъектов, независимые 2 голоса | test_self_approval_even_if_role_elevated | OIDC требует acr/auth_time и свежий MFA для привилегий; Local Lab без MFA |
 | Выполнение произвольной команды | Нет dispatcher, allowlist только заявок | test_no_arbitrary_command | Реального response нет |
 | Подмена evidence | Body hash в acquisition audit + content hash | test_tampered_payload_and_metadata | Нет подписи/WORM |
 | Обрезка цепочки | Независимый ожидаемый checkpoint | test_audit_tamper_and_truncation | Доверие к checkpoint внешнее |
@@ -21,3 +21,14 @@
 Не подключать реальные production endpoints. Использовать синтетические данные. Это граница применимости стенда, а не дополнительное разрешение на выполнение каких-либо действий.
 
 Проверки 0.2.0: `test_events_alerts_cases_evidence_responses_share_scope`, `test_audit_export_rules_replay_cannot_bypass_scopes`, `test_stale_principal_cannot_mutate_after_revocation`, `test_policy_change_blocks_inflight_request`. Доступ ограничивается атрибутами актива, а не анализом содержимого произвольного поля event attributes.
+
+## Дополнительные угрозы OIDC
+
+| Угроза | Контроль | Остаток |
+|---|---|---|
+| Code injection/replay/login CSRF | state + browser cookie, nonce, S256, consume before exchange, callback exact loopback | In-memory flows теряются при рестарте; TTL 5 мин |
+| JWT algorithm/key confusion | RS256 only, pinned issuer discovery/JWKS https origin, unique kid, typed claims, no redirects, no untrusted key URLs | Доверие к настроенному IdP и системному TLS CA |
+| Подмена роли/тенанта через claims | Signed explicit issuer/sub mapping, серверный scope, PostgreSQL RLS | Право подписи политики — доверенная административная граница |
+| Policy tampering/rollback | Ed25519, canonical digest, monotonic revision, atomic session invalidation | DB administrator и компрометированный runtime вне threat model |
+| Stale MFA / старый key fallback | Signed acr/auth_time, session TTL, re-auth 300 с, persistent federation lock | Реальное MFA обеспечивает IdP; нет push revocation/SCIM |
+| Утечка credentials | No tokens in logs/storage/browser localStorage; generic callback errors; TLS verification | Локальные HTTP cookies только loopback; не production transport |

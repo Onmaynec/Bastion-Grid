@@ -2,7 +2,8 @@
 const $=id=>document.getElementById(id);
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const E=escapeHtml;
-let loginRevision=0,user=null,page='overview',data={},submit=null,eventQuery={},eventCursor=null,loadRevision=0,collectionCursors={};
+const oidcFailure=new URLSearchParams(location.search).get('oidc')==='failed';
+let oidcEnabled=false,loginRevision=0,user=null,page='overview',data={},submit=null,eventQuery={},eventCursor=null,loadRevision=0,collectionCursors={};
 const pages={findings:['◉','Уязвимости','Результаты сканирования и план исправлений'],overview:['◈','Обзор','Состояние локального контура и очередь расследований'],alerts:['◇','Оповещения','Объяснимые срабатывания опубликованных правил'],assets:['▣','Активы','Устойчивые идентификаторы и наблюдаемое состояние'],events:['≋','События','Устойчивый приём, дедупликация и поиск'],rules:['⌘','Правила','Черновики, независимая публикация и replay'],cases:['▤','Расследования','Кейсы, переходы состояний и доказательства'],responses:['⇄','Реагирование','Согласование заявок · выполнение на узлах отключено'],audit:['◎','Аудит','Цепочка целостности и экспорт доказательств'],identities:['⚿','Доступ','Учётные записи, границы доступа и ротация ключей'],sessions:['◷','Сеансы','Активные браузерные сеансы и принудительное завершение'],telemetry:['⇣','Телеметрия','Источники, квоты приёма и очередь ошибок обработки']};
 async function api(path,method='GET',body,headers={}){const requestUser=user;let r=await fetch('/api/v1/'+path,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(user?.csrf?{'X-CSRF-Token':user.csrf}:{}),...headers},body:body!==undefined?JSON.stringify(body):undefined});let v=await r.json();if(!r.ok){if(r.status===401&&path!=='session'&&user===requestUser){leave();}throw Error(v.message||v.error_code);}return v;}
 function collectionPath(key){return key==='findings'?'posture/findings':key==='sources'?'telemetry/sources':key;}
@@ -13,7 +14,7 @@ function badge(value){return `<span class="badge ${['high','critical','medium'].
 function table(headers,rows,empty='Данных пока нет'){return rows.length?`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th>${E(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:`<div class="empty">${E(empty)}</div>`;}
 function panel(title,content){return `<div class="panel"><div class="panel-heading"><h2>${E(title)}</h2></div>${content}</div>`;}
 function fullScope(){return user?.policy?.groups.includes('*')&&user.policy.max_sensitivity==='restricted'&&!user.policy.assigned_only;}
-async function enter(){ $('login').hidden=true;$('shell').hidden=false;$('identity').textContent=`${user.tenant} / ${user.subject} · ${user.role}`;$('nav').innerHTML=Object.entries(pages).filter(([k])=>(k!=='identities'||(user.role==='admin'&&fullScope()))&&(k!=='telemetry'||(['admin','lead','auditor'].includes(user.role)&&fullScope()))).map(([k,v])=>`<button data-page="${k}">${v[0]}　${v[1]}</button>`).join('');await load();}
+async function enter(){ $('login').hidden=true;$('shell').hidden=false;$('reauth').hidden=user.auth_method!=='oidc';$('identity').textContent=`${user.tenant} / ${user.subject} · ${user.role}${user.auth_method==='oidc'?' · SSO':''}`;$('nav').innerHTML=Object.entries(pages).filter(([k])=>(k!=='identities'||(user.role==='admin'&&fullScope()))&&(k!=='telemetry'||(['admin','lead','auditor'].includes(user.role)&&fullScope()))).map(([k,v])=>`<button data-page="${k}">${v[0]}　${v[1]}</button>`).join('');await load();}
 function leave(){
     loadRevision++;user=null;data={};eventQuery={};eventCursor=null;collectionCursors={};
     $('content').replaceChildren();$('identity').textContent='';
@@ -63,8 +64,8 @@ if(page==='rules')html=`<div class="toolbar">${button('+ Создать прав
 if(page==='cases')html=panel('Расследования',table(['НАЗВАНИЕ','ОТВЕТСТВЕННЫЙ','СТАТУС','ВЕРСИЯ','ДЕЙСТВИЯ'],data.cases.map(c=>[E(c.title),E(c.owner),badge(c.status),E(c.version),button('Карточка','inspect-case',c.id)+button('Статус','transition',c.id)+button('Доказательство','evidence',c.id)+button('Заявка','response',c.id)])));
 if(page==='responses')html='<div class="callout">Только согласование. APPROVED не означает, что действие выполнено на узле.</div><br>'+panel('Заявки',table(['ДЕЙСТВИЕ','ИНИЦИАТОР','ГОЛОСА','СТАТУС','ДЕЙСТВИЯ'],data.responses.map(j=>{const active=['PENDING_APPROVAL','APPROVED'].includes(j.status)&&j.expires_at>Date.now()/1000;const lead=['admin','lead'].includes(user.role);return [E(j.action),E(j.created_by),`${j.approvals.length}/2`,badge(!active&&['PENDING_APPROVAL','APPROVED'].includes(j.status)?'EXPIRED':j.status),button('Карточка','inspect-response',j.id)+(active&&j.status==='PENDING_APPROVAL'&&lead&&j.created_by!==user.subject?button('Согласовать','approve',j.id)+button('Отказать','reject-response',j.id):'')+(active&&(lead||j.created_by===user.subject)?button('Отменить','cancel-response',j.id):'')]})));
 if(page==='audit')html=`<div class="toolbar">${button('Экспорт evidence bundle','export')}</div>`+panel('Журнал текущего тенанта',table(['ВРЕМЯ','СУБЪЕКТ','ДЕЙСТВИЕ','РЕСУРС','HASH'],data.audit.slice().reverse().map(a=>[E(a.body.time),E(a.body.actor),E(a.body.action),E(a.body.resource),E(a.hash.slice(0,14))+'…'])));
-if(page==='identities')html=`<div class="toolbar">${button('+ Учётная запись','new-identity')}</div>`+panel('Доступ к тенанту',table(['СУБЪЕКТ','РОЛЬ','ГРУППЫ / УРОВЕНЬ','СТАТУС','ДЕЙСТВУЕТ ДО','ДЕЙСТВИЯ'],data.identities.map(i=>[E(i.subject),E(i.role),E(i.policy.groups.join(', '))+' / '+E(i.policy.max_sensitivity)+(i.policy.assigned_only?' · свои кейсы':''),badge(i.status),E(new Date(i.expires*1000).toLocaleString('ru-RU')),button('Политика','identity-policy',i.id)+button('Новый ключ','identity-rotate',i.id)+(i.revoked?'':button('Отозвать','identity-revoke',i.id))])));
-if(page==='sessions')html=panel('Активные сеансы',table(['СУБЪЕКТ','РОЛЬ','СОЗДАН','ПОСЛЕДНИЙ ЗАПРОС','ИСТЕКАЕТ','ДЕЙСТВИЕ'],data.sessions.map(x=>[E(x.subject),E(x.role),E(new Date(x.created_at*1000).toLocaleString('ru-RU')),E(new Date(x.last_seen*1000).toLocaleString('ru-RU')),E(new Date(x.expires*1000).toLocaleString('ru-RU')),button('Завершить','end-session',x.id)])));
+if(page==='identities')html=`<div class="toolbar">${button(user.auth_method==='oidc'?'+ Collector key':'+ Учётная запись','new-identity')}</div>`+panel('Доступ к тенанту',table(['СУБЪЕКТ','РОЛЬ','ГРУППЫ / УРОВЕНЬ','СТАТУС','ДЕЙСТВУЕТ ДО','ДЕЙСТВИЯ'],data.identities.map(i=>[E(i.subject)+(i.auth_method==='oidc'?' · SSO':''),E(i.role),E(i.policy.groups.join(', '))+' / '+E(i.policy.max_sensitivity)+(i.policy.assigned_only?' · свои кейсы':''),badge(i.status),E(new Date(i.expires*1000).toLocaleString('ru-RU')),(i.auth_method==='oidc'||(user.auth_method==='oidc'&&i.role!=='collector')?'':button('Политика','identity-policy',i.id)+button('Новый ключ','identity-rotate',i.id))+(i.revoked?'':button('Отозвать','identity-revoke',i.id))])));
+if(page==='sessions')html=panel('Активные сеансы',table(['СУБЪЕКТ','РОЛЬ','СОЗДАН','ПОСЛЕДНИЙ ЗАПРОС','ИСТЕКАЕТ','ДЕЙСТВИЕ'],data.sessions.map(x=>[E(x.subject)+(x.auth_method==='oidc'?' · SSO / '+E(x.acr):''),E(x.role),E(new Date(x.created_at*1000).toLocaleString('ru-RU')),E(new Date(x.last_seen*1000).toLocaleString('ru-RU')),E(new Date(x.expires*1000).toLocaleString('ru-RU')),button('Завершить','end-session',x.id)])));
 if(page==='telemetry'){
  const t=data.telemetry,canWrite=user.role==='admin'&&fullScope();
  const names={pending:'Ожидают обработки',retry:'Повторная попытка',dead:'В очереди ошибок',done:'Обработано'};
@@ -106,7 +107,7 @@ if(a==='edit-quotas'){const q=data.telemetry.health.quotas;modal('Квоты т�
 if(a==='retry-dead'){const dead=data.telemetry.dead.items.find(x=>String(x.seq)===id);modal('Повторить обработку #'+id,area('reason','Что исправлено')+'<p class="muted">Исходное событие сохраняется. Повтор не создаёт дубликат уже зафиксированного алерта.</p>',v=>api(`telemetry/dead-letters/${id}/retry`,'POST',v,{'If-Match':String(dead.work_revision)}));}
 if(a==='more-dead'){const cursor=data.telemetry.dead.next_cursor;const extra=await api('telemetry/dead-letters?after='+cursor);if(!current()||data.telemetry.dead.next_cursor!==cursor)return;data.telemetry.dead.items.push(...extra.items);data.telemetry.dead.next_cursor=extra.next_cursor;render();}
 
-if(a==='new-identity')modal('Создать учётную запись',input('subject','Уникальный субъект')+select('role','Роль',['analyst','lead','auditor','collector','admin'])+input('ttl_seconds','Срок ключа в секундах (60–86400)','3600','number')+policyFields(),v=>api('identities','POST',{subject:v.subject,role:v.role,ttl_seconds:Number(v.ttl_seconds),policy:policyValue(v)}));
+if(a==='new-identity')modal('Создать учётную запись',input('subject','Уникальный субъект')+select('role','Роль',user.auth_method==='oidc'?['collector']:['analyst','lead','auditor','collector','admin'])+input('ttl_seconds','Срок ключа в секундах (60–86400)','3600','number')+policyFields(),v=>api('identities','POST',{subject:v.subject,role:v.role,ttl_seconds:Number(v.ttl_seconds),policy:policyValue(v)}));
 if(a==='identity-policy'){const obj=data.identities.find(x=>x.id===id);modal('Политика: '+obj.subject,policyFields(obj.policy)+'<p class="muted">Сохранение завершит все сеансы этой учётной записи.</p>',v=>api(`identities/${id}/policy`,'POST',{policy:policyValue(v)},{'If-Match':String(obj.version)}));}
 if(a==='identity-rotate'){const obj=data.identities.find(x=>x.id===id);modal('Ротация ключа: '+obj.subject,input('ttl_seconds','Срок нового ключа (секунды)','3600','number')+'<p>Старый ключ и все сеансы будут отозваны сразу.</p>',v=>api(`identities/${id}/rotate`,'POST',{ttl_seconds:Number(v.ttl_seconds)},{'If-Match':String(obj.version)}));}
 if(a==='identity-revoke'){const obj=data.identities.find(x=>x.id===id);modal('Отозвать доступ: '+obj.subject,area('reason','Причина'),v=>api(`identities/${id}/revoke`,'POST',v,{'If-Match':String(obj.version)}));}
@@ -130,7 +131,7 @@ if(a==='more-events'){const cursor=eventCursor;const result=await api('events/se
 if(['inspect-event','inspect-alert','inspect-case','inspect-response'].includes(a)){let kind={'inspect-event':'events','inspect-alert':'alerts','inspect-case':'cases','inspect-response':'responses'}[a];inspect('Карточка объекта',data[kind].find(x=>String(kind==='events'?x.sequence:x.id)===id));}
 if(a==='export'){let bundle=await api('evidence/export');let url=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)],{type:'application/json'}));let link=document.createElement('a');link.href=url;link.download='bastion-evidence.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('Экспорт сохранён. Проверка: python -m bastion verify bastion-evidence.json');}
 }catch(e){if(current())notice(e.message);}}
-$('login-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('login-form').querySelector('button');if(button.disabled)return;const revision=++loginRevision;button.disabled=true;try{const result=await api('session','POST',{token:$('token').value});if(revision!==loginRevision)return;user=result;$('token').value='';$('login-error').textContent='';data={};page='overview';eventQuery={};eventCursor=null;await enter();}catch(err){$('login-error').textContent=err.message;}finally{button.disabled=false;}});
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('lab-login');if(oidcEnabled||button.disabled)return;const revision=++loginRevision;button.disabled=true;try{const result=await api('session','POST',{token:$('token').value});if(revision!==loginRevision)return;user=result;$('token').value='';$('login-error').textContent='';data={};page='overview';eventQuery={};eventCursor=null;await enter();}catch(err){$('login-error').textContent=err.message;}finally{button.disabled=false;}});
 $('nav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b){page=b.dataset.page;load();}});
 $('content').addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(b)action(b.dataset.action,b.dataset.id);});
 $('refresh').addEventListener('click',load);
@@ -138,4 +139,27 @@ $('logout').addEventListener('click',async()=>{try{await api('logout','POST',{})
 $('close-modal').addEventListener('click',()=>$('modal').close());
 $('modal').addEventListener('close',()=>{if(!$('modal').open){const hadKey=!!$('issued-key');$('fields').replaceChildren();submit=null;if(hadKey)load();}});
 $('modal-form').addEventListener('submit',async e=>{e.preventDefault();if(!submit)return;$('submit-modal').disabled=true;try{const result=await submit(Object.fromEntries(new FormData(e.target)));if(result?.token){showKey(result);data.identities=[];return;}if(result?.results&&result.dry_run){$('modal').close();modal(`Проверка: ${result.passed} из ${result.total}`,table(['ПРИМЕР','ОЖИДАНИЕ','РЕЗУЛЬТАТ','ПРОВЕРКА'],result.results.map(r=>[E(r.index+1),E(r.expected),E(r.matched),r.passed?'Пройдено':'Не совпало'])),null);return;}$('modal').close();await load();}catch(err){$('form-error').textContent=err.message;}finally{$('submit-modal').disabled=false;}});
-(async()=>{const revision=loginRevision;try{const result=await api('session');if(revision===loginRevision){user=result;await enter();}}catch{}})();
+async function startOIDC(button,reauth=false){
+    if(button.disabled)return;
+    button.disabled=true;
+    try{const result=await api('oidc/start','POST',reauth?{reauth:true}:{});window.location.assign(result.authorization_url);}
+    catch(err){if(user)notice(err.message);else $('login-error').textContent=err.message;button.disabled=false;}
+}
+$('oidc-login').addEventListener('click',()=>startOIDC($('oidc-login')));
+$('reauth').addEventListener('click',()=>startOIDC($('reauth'),true));
+(async()=>{
+    try{
+        const config=await api('oidc/config');
+        oidcEnabled=config.enabled===true;
+        if(oidcEnabled){
+            $('lab-label').hidden=true;$('token').hidden=true;$('token').required=false;
+            $('lab-login').hidden=true;$('oidc-login').hidden=false;
+            $('login-hint').textContent='Вход через настроенного провайдера SSO. Требуется подтверждённый уровень MFA.';
+        }
+    }catch(err){$('login-error').textContent='Не удалось получить настройки входа';}
+    if(oidcFailure){
+        $('login-error').textContent='Вход через SSO не подтверждён. Начните новый вход.';
+        history.replaceState(null,'','/');
+    }
+})();
+(async()=>{const revision=loginRevision;try{const result=await api('session');if(revision===loginRevision){user=result;await enter();if(oidcFailure)notice('Повторный вход через SSO не подтверждён. Высокорисковые действия остаются заблокированы.');}}catch{}})();

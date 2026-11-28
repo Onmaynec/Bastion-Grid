@@ -6,7 +6,7 @@ from pathlib import Path
 from .policy import DEFAULT_POLICY
 from .backup import snapshot
 
-CURRENT_SCHEMA = 3
+CURRENT_SCHEMA = 4
 
 
 def migrate(db):
@@ -63,6 +63,24 @@ def migrate(db):
                 "CREATE TABLE worker_progress(tenant TEXT PRIMARY KEY,last_attempt REAL NOT NULL,last_success REAL,"
                 "last_error_code TEXT)",
                 "INSERT INTO schema_version VALUES(3)",
+            ]
+            for statement in statements:
+                db.execute(statement)
+            version = 3
+        if version == 3:
+            statements = [
+                "ALTER TABLE identities ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'lab' CHECK(auth_method IN ('lab','oidc'))",
+                "ALTER TABLE identities ADD COLUMN oidc_issuer TEXT",
+                "ALTER TABLE identities ADD COLUMN oidc_sub TEXT",
+                "CREATE UNIQUE INDEX identities_oidc_subject ON identities(tenant,oidc_issuer,oidc_sub)",
+                "ALTER TABLE sessions ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'lab' CHECK(auth_method IN ('lab','oidc'))",
+                "ALTER TABLE sessions ADD COLUMN acr TEXT",
+                "ALTER TABLE sessions ADD COLUMN auth_time REAL",
+                "ALTER TABLE sessions ADD COLUMN idle_seconds INTEGER",
+                "ALTER TABLE sessions ADD COLUMN policy_digest TEXT",
+                "CREATE TABLE federated_policy(tenant TEXT PRIMARY KEY,issuer TEXT NOT NULL,client_id TEXT NOT NULL,"
+                "revision INTEGER NOT NULL,digest TEXT NOT NULL,expires REAL NOT NULL)",
+                "INSERT INTO schema_version VALUES(4)",
             ]
             for statement in statements:
                 db.execute(statement)

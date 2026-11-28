@@ -57,7 +57,7 @@ schemas = {
                               'audit':{'type':'array','items':{'type':'object'}},'checkpoint':S,'signature':{'type':'null'},
                               'trust':{'const':'unanchored-local-hash-chain'}}},
     'Session': {'type':'object','required':['subject','role','tenant','csrf'],
-                'properties':{'subject':S,'role':S,'tenant':S,'csrf':{'type':['string','null']},'profile':S}},
+                'properties':{'subject':S,'role':S,'tenant':S,'csrf':{'type':['string','null']},'profile':S,'auth_method':enum('lab','oidc'),'acr':{'type':['string','null']},'auth_time':{'type':['number','null']}}},
     'Logout': obj({'logged_out':{'const':True}}, ['logged_out']),
 }
 schemas['Predicate'] = obj({'field':enum('event_type','outcome','process_name','severity'),
@@ -92,7 +92,7 @@ schemas.update({
                          'policy':ref('AccessPolicy')}, ['subject','role','ttl_seconds','policy']),
     'Identity': {'type':'object','required':['id','subject','role','expires','revoked','version','policy','status'],
                  'properties':{'id':S,'subject':S,'role':S,'expires':{'type':'number'},'revoked':{'type':'integer'},
-                               'version':I,'policy':ref('AccessPolicy'),'status':enum('active','revoked','expired'),
+                               'version':I,'auth_method':enum('lab','oidc'),'policy':ref('AccessPolicy'),'status':enum('active','revoked','expired'),
                                'token':{'type':'string','description':'Показывается один раз при issue/rotate'},
                                'token_display':{'const':'once'}}},
     'RotateIdentity': obj({'ttl_seconds':{'type':'integer','minimum':60,'maximum':86400}}, ['ttl_seconds']),
@@ -101,7 +101,8 @@ schemas.update({
     'SessionList': obj({'items':{'type':'array','items':{'type':'object',
                         'required':['id','subject','role','created_at','last_seen','expires'],
                         'properties':{'id':S,'subject':S,'role':S,'created_at':{'type':'number'},
-                                      'last_seen':{'type':'number'},'expires':{'type':'number'}}}}}, ['items']),
+                                      'last_seen':{'type':'number'},'expires':{'type':'number'},'auth_method':enum('lab','oidc'),
+                                      'acr':{'type':['string','null']},'auth_time':{'type':['number','null']}}}}}, ['items']),
     'IdentityList': obj({'items':{'type':'array','items':ref('Identity')}}, ['items']),
     'RevokedSession': obj({'revoked':{'const':True}}, ['revoked']),
 })
@@ -215,6 +216,19 @@ for route in ['assets','rules','alerts','cases','responses','evidence','audit',
         {'name':'after','in':'query','schema':{'type':'integer','minimum':0} if route=='audit' else {'type':'string','maxLength':200}},
         {'name':'limit','in':'query','schema':{'type':'integer','minimum':1,'maximum':500,'default':500}},
     ]
+schemas['OIDCConfig']=obj({'enabled':{'type':'boolean'}},['enabled'])
+schemas['OIDCStart']=obj({'authorization_url':{'type':'string','format':'uri'}},['authorization_url'])
+schemas['Empty']=obj({},[])
+schemas['OIDCStartInput']=obj({'reauth':{'type':'boolean','default':False}},[])
+endpoint('oidc/config','get','Настройки входа',response='OIDCConfig',anonymous=True)
+endpoint('oidc/start','post','Начать одноразовый OIDC Code + PKCE',request='OIDCStartInput',response='OIDCStart',anonymous=True)
+endpoint('oidc/callback','get','Callback провайдера; 303 на консоль или страницу ошибки',response='Empty',anonymous=True)
+callback=paths['/api/v1/oidc/callback']['get']
+del callback['responses']['200']
+callback['responses']['303']={'description':'Сеанс создан или вход отклонён; перенаправление на локальный UI',
+                              'headers':{'Location':{'schema':{'type':'string'}}}}
+callback['parameters']=[{'name':key,'in':'query','required':key=='state','schema':{'type':'string'}}
+                        for key in ('state','code','iss','session_state','error','error_description','error_uri')]
 for item in paths.values():
     for operation in item.values():
         operation['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'},

@@ -1,5 +1,13 @@
 # История изменений
 
+## 0.9.0 — 29 ноября 2026
+
+- OIDC Authorization Code + PKCE S256 с HTTPS discovery, RS256 JWKS, проверкой issuer/aud/azp/nonce/auth_time/acr.
+- Подписанные Ed25519 mappings, версия политики и запрет отката; локальные RBAC/ABAC и отзыв/восстановление федеративных identities.
+- Ограничение и принудительное завершение сеансов, свежая MFA для привилегий, повторный вход, SSO UI. Автоматической замены на lab human key нет.
+- SQLite schema 4 и PostgreSQL migration 002; прежние lab данные и профили сохранены.
+- Интеграционные HTTPS OIDC/PG и браузерные проверки; новые зависимости закреплены и проверяются CI.
+
 ## 0.8.0 — 29 ноября 2026
 
 - Добавлен отдельный PostgreSQL lab-профиль с RLS и пулом, tenant-local sequences, версионированной схемой, привязкой LOGIN-роли и transactional outbox.

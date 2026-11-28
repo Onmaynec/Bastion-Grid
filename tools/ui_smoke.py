@@ -76,7 +76,7 @@ def verify_ui(args, directory, output):
                 monitor(page)
                 page.goto(f'http://127.0.0.1:{server.server_port}')
                 page.locator('#token').fill(credentials['operator']['token'])
-                page.locator('#login-form button').click()
+                page.locator('#lab-login').click()
                 page.locator('.stats').wait_for()
                 assert page.locator('.number').count() == 4
                 page.screenshot(path=str(output/'overview.png'), full_page=True)
@@ -250,7 +250,7 @@ def verify_ui(args, directory, output):
                 monitor(reader)
                 reader.goto(f'http://127.0.0.1:{server.server_port}')
                 reader.locator('#token').fill(reader_key)
-                reader.locator('#login-form button').click()
+                reader.locator('#lab-login').click()
                 reader.locator('.stats').wait_for()
                 assert reader.locator('.number').all_text_contents() == ['0','0','0','0']
                 assert reader.locator('[data-page="identities"]').count() == 0

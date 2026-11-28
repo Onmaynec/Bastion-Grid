@@ -22,7 +22,7 @@ def validate_policy(value):
 
 
 def public_identity(row):
-    return {key: row[key] for key in ('id', 'subject', 'role', 'expires', 'revoked', 'version')} | {
+    return {key: row[key] for key in ('id', 'subject', 'role', 'expires', 'revoked', 'version', 'auth_method')} | {
         'policy': json.loads(row['policy']),
         'status': 'revoked' if row['revoked'] else 'expired' if row['expires'] <= time.time() else 'active'}
 
@@ -47,8 +47,10 @@ class AccessControl:
         self.manage(p)
         exact_fields(body, ['subject', 'role', 'ttl_seconds', 'policy'], ['subject', 'role', 'ttl_seconds', 'policy'])
         subject = text_field(body, 'subject', 100)
-        require(subject == body['subject'], message='Уберите пробелы по краям subject')
+        require(subject == body['subject'] and not subject.startswith('oidc:'), message='Недопустимый subject')
         require(isinstance(body['role'], str) and body['role'] in ROLES)
+        require(p.get('auth_method') != 'oidc' or body['role'] == 'collector', 'forbidden',
+                'В OIDC-профиле можно выпускать только ключи collector', 403)
         ttl = self.ttl(body)
         policy = validate_policy(body['policy'])
         token, object_id = secrets.token_urlsafe(32), uid()
@@ -83,7 +85,7 @@ class AccessControl:
         if row['role'] != 'admin' or row['revoked'] or row['expires'] <= time.time() or not unrestricted(dict(row)):
             return
         others = db.execute("SELECT * FROM identities WHERE tenant=? AND id<>? AND role='admin' "
-                            'AND revoked=0 AND expires>?', (row['tenant'], row['id'], time.time())).fetchall()
+                            'AND revoked=0 AND expires>? AND auth_method=?', (row['tenant'], row['id'], time.time(), row['auth_method'])).fetchall()
         require(any(unrestricted(dict(other)) for other in others), 'last_admin',
                 'Сначала создайте второго администратора с полным scope', 409)
 
@@ -103,6 +105,10 @@ class AccessControl:
         with self.store.tx() as db:
             self.store.live_principal(db, p)
             row = self.target(db, p, object_id, version)
+            require(row['auth_method'] != 'oidc' or operation == 'revoke',
+                    'managed_identity', 'Роль и scope OIDC задаются подписанной политикой', 409)
+            require(p.get('auth_method') != 'oidc' or row['role'] == 'collector' or operation == 'revoke',
+                    'forbidden', 'Лабораторные ключи операторов в OIDC-профиле не управляются', 403)
             if operation == 'revoke' or (operation == 'policy' and not unrestricted({'policy': policy})):
                 self.protect_last_admin(db, row)
             db.execute('DELETE FROM sessions WHERE identity_hash=?', (row['token_hash'],))
@@ -124,12 +130,14 @@ class AccessControl:
     def sessions(self, p, after='', limit=500):
         require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
-            rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,i.subject,i.role FROM sessions s '
+            rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,s.auth_method,s.acr,s.auth_time,i.subject,i.role FROM sessions s '
                               'JOIN identities i ON i.token_hash=s.identity_hash WHERE i.tenant=? AND '
                               'i.revoked=0 AND i.expires>? AND s.expires>? AND s.id>? '+
+                              "AND (s.auth_method='lab' OR (s.last_seen+s.idle_seconds>? AND EXISTS "
+                              "(SELECT 1 FROM federated_policy f WHERE f.tenant=i.tenant AND f.digest=s.policy_digest AND f.expires>?))) "+
                               ('' if p['role'] == 'admin' and unrestricted(p) else 'AND i.subject=? ')+
                               'ORDER BY s.id LIMIT ?',
-                              (p['tenant'], time.time(), time.time(), after)+
+                              (p['tenant'], time.time(), time.time(), after, time.time(), time.time())+
                               (() if p['role'] == 'admin' and unrestricted(p) else (p['subject'],))+(limit+1,)).fetchall()
         return page_result([dict(row) for row in rows], limit)
 
