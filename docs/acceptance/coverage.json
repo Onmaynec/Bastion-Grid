@@ -1,5 +1,5 @@
 {
-  "release": "0.7.0",
+  "release": "0.7.1",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -1231,7 +1231,10 @@
       "id": "OPS-005",
       "status": "partial_lab",
       "tests": [
-        "test_backup_restores_cases_and_evidence"
+        "test_backup_restores_cases_and_evidence",
+        "test_live_wal_backup_preserves_posture_and_evidence",
+        "test_backup_refuses_existing_destination",
+        "test_cli_backup_legacy_without_migrating_source"
       ],
       "accepted": false
     },
@@ -1259,7 +1262,8 @@
       "tests": [
         "test_v1_upgrade_preserves_data_and_keys_closes_sessions",
         "test_future_schema_fails_closed",
-        "test_v2_to_v3_preserves_live_sessions_and_event_state"
+        "test_v2_to_v3_preserves_live_sessions_and_event_state",
+        "test_migration_aborts_if_snapshot_fails"
       ],
       "accepted": false
     },

@@ -1,15 +1,17 @@
 import argparse
-from contextlib import closing
 import json
 import os
 import sqlite3
 from pathlib import Path
 
 from .core import Store, verify, Problem
+from .backup import backup_file
+from . import __version__
 
 
 def main():
     parser = argparse.ArgumentParser(description='BASTION GRID local engineering lab')
+    parser.add_argument('--version', action='version', version=__version__)
     parser.add_argument('--db', default='var/bastion.sqlite3')
     sub = parser.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Создать лабораторные учётные записи')
@@ -35,6 +37,13 @@ def main():
             raise SystemExit(1) from None
         print(json.dumps(result, indent=2))
         return
+    if args.command == 'backup':
+        try:
+            backup_file(args.db, args.destination)
+        except (OSError, sqlite3.Error) as error:
+            parser.error(f'Не удалось создать резервную копию: {error}')
+        print(f'Снимок создан: {args.destination}')
+        return
     store = Store(args.db)
     if store.migration_backup:
         print(f'Перед миграцией сохранён snapshot: {store.migration_backup}')
@@ -58,13 +67,6 @@ def main():
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
-    elif args.command == 'backup':
-        destination = Path(args.destination)
-        if destination.exists():
-            parser.error('Файл назначения уже существует')
-        with store.connect() as source, closing(sqlite3.connect(destination)) as target:
-            source.backup(target)
-        print(f'Снимок создан: {destination}')
     elif args.command == 'revoke':
         with store.tx() as db:
             db.execute('DELETE FROM sessions WHERE identity_hash IN (SELECT token_hash FROM identities '

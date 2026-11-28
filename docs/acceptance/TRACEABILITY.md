@@ -1,4 +1,4 @@
-# Матрица реализации 0.7.0
+# Матрица реализации 0.7.1
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -189,11 +189,11 @@
 | OPS-002 | not_implemented |  |
 | OPS-003 | not_implemented |  |
 | OPS-004 | not_implemented |  |
-| OPS-005 | partial_lab | test_backup_restores_cases_and_evidence |
+| OPS-005 | partial_lab | test_backup_restores_cases_and_evidence, test_live_wal_backup_preserves_posture_and_evidence, test_backup_refuses_existing_destination, test_cli_backup_legacy_without_migrating_source |
 | OPS-006 | not_implemented |  |
 | OPS-007 | not_implemented |  |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state |
+| OPS-009 | partial_lab | test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
 | OPS-012 | not_implemented |  |

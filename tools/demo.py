@@ -11,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--url', default='http://127.0.0.1:8080')
     parser.add_argument('--credentials')
+    parser.add_argument('--output', default='var/demo-evidence.json')
     args = parser.parse_args()
     path = Path(args.credentials) if args.credentials else next(Path('var').glob('lab-credentials-*.json'))
     credentials = json.loads(path.read_text(encoding='utf-8'))
@@ -66,7 +67,7 @@ def main():
     assert source_stats['accepted_count']==12 and source_stats['duplicate_count']==12
     assert health['counts']['done'] >= 12
     bundle = call('auditor', 'evidence/export')
-    output = Path('var/demo-evidence.json')
+    output = Path(args.output)
     output.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding='utf-8', newline='\n')
     print(json.dumps({'accepted': 12, 'duplicates': 12, 'alerts': 4, 'case': case['id'],
                       'response': job['status'], 'execution': False, 'bundle': str(output)}, ensure_ascii=False, indent=2))

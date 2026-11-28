@@ -45,7 +45,7 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'BastionGrid/0.7'
+    server_version = 'BastionGrid/'+__version__
 
     def log_message(self, *_):
         pass  # No tokens, payloads, or query strings in access logs.
@@ -152,9 +152,9 @@ class Handler(BaseHTTPRequestHandler):
             if origin:
                 require(origin == 'http://'+host, 'origin_denied', 'Запрос другого origin запрещён', 403)
             path = urlsplit(self.path).path
-            if self.command == 'GET' and path in {'/', '/app.js', '/style.css'}:
-                filename = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}[path]
-                mime = {'/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css'}[path]
+            if self.command == 'GET' and path in {'/', '/app.js', '/style.css', '/favicon.svg'}:
+                filename = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/favicon.svg': 'favicon.svg'}[path]
+                mime = {'/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css', '/favicon.svg': 'image/svg+xml'}[path]
                 return self.reply(200, (WEB/filename).read_bytes(), content_type=mime+'; charset=utf-8')
             if self.command == 'GET' and path == '/healthz':
                 return self.reply(200, {'status': 'ok', 'version': __version__, 'profile': 'local-lab'})

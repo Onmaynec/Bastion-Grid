@@ -1,6 +1,7 @@
 """Preserve every RFP item; never infer acceptance from presence of a feature."""
 import json
 from pathlib import Path
+from release_version import version_tag
 
 PARTIAL = {
  'VUL-001':['test_posture_import_atomic_and_idempotent','test_posture_conflicting_observation_rolls_back'],
@@ -13,7 +14,7 @@ PARTIAL = {
  'IAM-004':['test_asset_group_and_sensitivity_filter','test_assigned_only_cases_and_related_objects'], 'IAM-006':['test_approval_quorum_and_no_execution','test_self_approval_even_if_role_elevated'],
  'IAM-009':['test_revocation_immediate','test_rotation_invalidates_all_target_cookies_and_old_bearer'],
  'IAM-010':['test_sessions_list_hides_secrets','test_revoke_one_session_keeps_other'],
- 'OPS-009':['test_v1_upgrade_preserves_data_and_keys_closes_sessions','test_future_schema_fails_closed','test_v2_to_v3_preserves_live_sessions_and_event_state'], 'IAM-011':['test_cross_tenant_transition','test_10000_scoped_reads'],
+ 'OPS-009':['test_v1_upgrade_preserves_data_and_keys_closes_sessions','test_future_schema_fails_closed','test_v2_to_v3_preserves_live_sessions_and_event_state','test_migration_aborts_if_snapshot_fails'], 'IAM-011':['test_cross_tenant_transition','test_10000_scoped_reads'],
  'IAM-012':['test_role_denial_audited'], 'TEN-001':['test_tenant_from_server_only'],
  'TEN-002':['test_10000_scoped_reads','test_search_cursor_and_filter'], 'TEN-012':['test_10000_scoped_reads'],
  'AST-001':['test_durable_ack_restart_and_dedup'], 'AST-006':['test_http_create_and_tenant_spoof'],
@@ -34,7 +35,7 @@ PARTIAL = {
  'RSP-001':['test_no_arbitrary_command'], 'RSP-003':['test_approval_quorum_and_no_execution'],
  'RSP-005':['test_expired_approval','test_expiry_persists_once_and_preserves_terminal','test_approval_cancel_race_version'], 'RSP-010':['test_approval_quorum_and_no_execution'],
  'INT-001':['test_contract_routes'], 'INT-005':['test_search_cursor_and_filter'],
- 'INT-006':['test_error_contract_and_no_stacktrace'], 'OPS-005':['test_backup_restores_cases_and_evidence'],
+ 'INT-006':['test_error_contract_and_no_stacktrace'], 'OPS-005':['test_backup_restores_cases_and_evidence','test_live_wal_backup_preserves_posture_and_evidence','test_backup_refuses_existing_destination','test_cli_backup_legacy_without_migrating_source'],
  'GOV-001':['test_role_denial_audited'], 'GOV-002':['test_audit_tamper_and_truncation'],
  'GOV-003':['test_evidence_export_and_offline_verifier'],
  'EVD-001':['test_evidence_export_and_offline_verifier'], 'EVD-002':['test_tampered_payload_and_metadata','test_verifier_bad_base64_and_size','test_verifier_sequence_and_duplicate_evidence'],
@@ -51,11 +52,11 @@ def build():
             identifier=item['id']
             records.append({'id':identifier,'status':'partial_lab' if identifier in PARTIAL else 'not_implemented',
                             'tests':PARTIAL.get(identifier,[]), 'accepted':False})
-    output={'release':'0.7.0','scope':'local-lab','full_rfp_accepted':False,'requirements':records,
+    output={'release':version_tag()[1:],'scope':'local-lab','full_rfp_accepted':False,'requirements':records,
             'formal_acceptance':{'passed':0,'total':len(source['acceptance_tests']),
                                  'e2e_passed':0,'e2e_total':len(source['omega_e2e'])}}
     Path('docs/acceptance/coverage.json').write_text(json.dumps(output,ensure_ascii=False,indent=2)+'\n', encoding='utf-8', newline='\n')
-    lines=['# Матрица реализации 0.7.0','','`partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. '
+    lines=['# Матрица реализации '+version_tag()[1:],'','`partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. '
            '`not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.','',
            '| Требование | Состояние | Локальные тесты |','|---|---|---|']
     for r in records:

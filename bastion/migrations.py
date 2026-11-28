@@ -1,12 +1,10 @@
 """Forward-only migrations; rollback is restore of a pre-upgrade SQLite backup."""
 import json
-import os
-import sqlite3
-from contextlib import closing
 import uuid
 from pathlib import Path
 
 from .policy import DEFAULT_POLICY
+from .backup import snapshot
 
 CURRENT_SCHEMA = 3
 
@@ -21,14 +19,7 @@ def migrate(db):
         if version < CURRENT_SCHEMA:
             source_path = db.execute('PRAGMA database_list').fetchone()[2]
             backup_path = source_path+f'.pre-v{CURRENT_SCHEMA}-'+uuid.uuid4().hex[:12]+'.sqlite3'
-            fd = os.open(backup_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(fd)
-            try:
-                with closing(sqlite3.connect(backup_path)) as target:
-                    db.backup(target)
-            except BaseException:
-                Path(backup_path).unlink(missing_ok=True)
-                raise
+            snapshot(db, backup_path)
     schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
     db.executescript('BEGIN IMMEDIATE;\n'+schema+'\nCOMMIT;')
     db.execute('BEGIN IMMEDIATE')

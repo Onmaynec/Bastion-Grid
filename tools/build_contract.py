@@ -1,6 +1,7 @@
 """Generate the lab OpenAPI contract without external dependencies."""
 import json
 from pathlib import Path
+from release_version import version_tag
 
 S = {'type': 'string', 'minLength': 1, 'maxLength': 200}
 I = {'type': 'integer'}
@@ -205,7 +206,7 @@ for item in paths.values():
     for operation in item.values():
         operation['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'},
             'description':'Рекомендуемый интервал повторного запроса в секундах; это не обещание освобождения квоты.'}}
-contract={'openapi':'3.1.0','info':{'title':'BASTION GRID local lab API','version':'0.7.0',
+contract={'openapi':'3.1.0','info':{'title':'BASTION GRID local lab API','version':version_tag()[1:],
  'description':'Контракт реализованного лабораторного подмножества. Отличия маршрутов от целевого RFP — ADR-004. Не production API.'},
  'servers':[{'url':'http://127.0.0.1:8080'}], 'paths':paths,
  'components':{'schemas':schemas,'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer'},

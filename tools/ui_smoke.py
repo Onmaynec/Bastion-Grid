@@ -5,6 +5,9 @@ import subprocess
 import sys
 import os
 import threading
+import tempfile
+from datetime import UTC, datetime, timedelta
+from contextlib import nullcontext
 from unittest.mock import patch
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -15,17 +18,29 @@ from bastion.server import Server
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seed', action='store_true')
+    parser.add_argument('--output', default='var/ui-check')
     args = parser.parse_args()
-    credentials = json.loads(next(Path('var').glob('lab-credentials-*.json')).read_text(encoding='utf-8'))
-    output = Path('var/ui-check')
-    output.mkdir(exist_ok=True)
-    with Server(('127.0.0.1', 0), Store('var/bastion.sqlite3')) as server:
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+    (output/'result.json').unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix='bastion-ui-') if args.seed else nullcontext('var') as directory:
+        verify_ui(args, Path(directory), output)
+
+
+def verify_ui(args, directory, output):
+    database = directory/'bastion.sqlite3'
+    if args.seed:
+        subprocess.run([sys.executable, '-m', 'bastion', '--db', str(database), 'init'], check=True)
+    credentials_path = next(directory.glob('lab-credentials-*.json'))
+    credentials = json.loads(credentials_path.read_text(encoding='utf-8'))
+    with Server(('127.0.0.1', 0), Store(database)) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             if args.seed:
                 subprocess.run([sys.executable, 'tools/demo.py', '--url',
-                                f'http://127.0.0.1:{server.server_port}'], check=True)
+                                f'http://127.0.0.1:{server.server_port}', '--credentials',str(credentials_path),
+                                '--output',str(directory/'demo-evidence.json')], check=True)
             # Safe processor fault fixture: no failure injection endpoint exists in the product API.
             principal = server.store.authenticate(credentials['operator']['token'])
             asset = server.store.list(principal, 'assets')[0]
@@ -49,17 +64,55 @@ def main():
                 browser = pw.chromium.launch(**options)
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 errors = []
-                page.on('pageerror', lambda e: errors.append(str(e)))
+                def monitor(target):
+                    target.on('pageerror', lambda e: errors.append('pageerror: '+str(e)))
+                    # Chromium logs the expected anonymous GET /session 401.
+                    target.on('console', lambda m: errors.append('console: '+m.text)
+                              if m.type=='error' and not (
+                                  '401 (Unauthorized)' in m.text and m.location.get('url','').endswith('/api/v1/session')
+                              ) else None)
+                    target.on('requestfailed', lambda r: errors.append('request failed: '+r.url)
+                              if r.failure!='net::ERR_ABORTED' else None)
+                monitor(page)
                 page.goto(f'http://127.0.0.1:{server.server_port}')
                 page.locator('#token').fill(credentials['operator']['token'])
                 page.locator('#login-form button').click()
                 page.locator('.stats').wait_for()
                 assert page.locator('.number').count() == 4
                 page.screenshot(path=str(output/'overview.png'), full_page=True)
-                for key in ['alerts', 'assets', 'events', 'rules', 'cases', 'responses', 'audit', 'identities', 'sessions', 'telemetry', 'findings']:
+                sections = {
+                    'overview':'Последние оповещения', 'alerts':'Очередь оповещений',
+                    'assets':'Каталог активов', 'events':'События · порядок приёма',
+                    'rules':'Версии правил', 'cases':'Расследования', 'responses':'Заявки',
+                    'audit':'Журнал текущего тенанта', 'identities':'Доступ к тенанту',
+                    'sessions':'Активные сеансы', 'telemetry':None, 'findings':'Находки · до 500',
+                }
+                assert page.locator('#nav [data-page]').count() == len(sections)
+                for key, heading in sections.items():
                     page.locator(f'[data-page="{key}"]').click()
-                    page.locator('#content .panel').first.wait_for()
-                    assert page.locator('#content').inner_text().strip()
+                    if heading:
+                        page.locator('#content').get_by_role('heading', name=heading, exact=True).wait_for()
+                    else:
+                        page.locator('#content [data-action="edit-quotas"]').wait_for()
+                    assert page.locator(f'[data-page="{key}"]').evaluate("el => el.classList.contains('active')")
+                    assert not page.locator('#content [role="alert"]').count()
+                    assert page.locator('#notice').is_hidden()
+                    page.screenshot(path=str(output/f'section-{key}.png'),full_page=True)
+                # Hold an earlier navigation response until a newer page has rendered.
+                held = []
+                page.route('**/api/v1/alerts',lambda route: held.append(route))
+                page.locator('[data-page="alerts"]').click()
+                page.wait_for_function("document.querySelector('#content').textContent.includes('Загрузка')")
+                page.locator('[data-page="assets"]').click()
+                page.get_by_role('heading',name='Каталог активов',exact=True).wait_for()
+                assert len(held)==1
+                with page.expect_response(lambda r:r.url.endswith('/api/v1/alerts')) as late:
+                    held[0].fulfill(response=held[0].fetch())
+                late.value.finished()
+                page.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                page.unroute('**/api/v1/alerts')
+                assert page.get_by_role('heading',name='Каталог активов',exact=True).is_visible()
+                assert page.locator('#content [role="alert"]').count()==0
                 page.locator('[data-page="findings"]').click()
                 page.locator('[data-action="import-findings"]').click()
                 document=page.locator('#f-document').input_value()
@@ -74,14 +127,18 @@ def main():
                 page.locator('[data-action="finding-workflow"]').click()
                 page.locator('#f-status').select_option('remediation_planned')
                 page.locator('#f-owner').fill('analyst')
-                page.locator('#f-due_date').fill('2026-12-01')
+                page.locator('#f-due_date').fill((datetime.now(UTC).date()+timedelta(days=7)).isoformat())
                 page.locator('#f-reason').fill('Плановое обновление компонента')
                 page.locator('#submit-modal').click()
                 page.locator('#modal').wait_for(state='hidden')
-                page.get_by_text('remediation_planned',exact=True).wait_for()
+                page.locator('#content tbody').get_by_text('remediation_planned',exact=True).wait_for()
+                page.locator('#refresh').click()
+                page.locator('#content tbody').get_by_text('remediation_planned',exact=True).wait_for()
+                assert page.locator('#content tbody').get_by_text('analyst',exact=False).count()==1
                 page.screenshot(path=str(output/'posture.png'),full_page=True)
                 page.locator('[data-action="inspect-finding"]').click()
                 assert 'manual-import-unverified' in page.locator('#fields pre').inner_text()
+                assert page.locator('#notice').is_hidden()
                 page.locator('#close-modal').click()
                 page.locator('[data-page="telemetry"]').click()
                 page.locator('[data-action="retry-dead"]').wait_for()
@@ -190,6 +247,7 @@ def main():
                 assert page.locator('#issued-key').count() == 0
                 page.screenshot(path=str(output/'access.png'), full_page=True)
                 reader = browser.new_page()
+                monitor(reader)
                 reader.goto(f'http://127.0.0.1:{server.server_port}')
                 reader.locator('#token').fill(reader_key)
                 reader.locator('#login-form button').click()
@@ -217,6 +275,7 @@ def main():
                 page.locator('#logout').click()
                 page.locator('#login').wait_for(state='visible')
                 assert not errors, errors
+                (output/'result.json').write_text(json.dumps({'sections':list(sections),'javascript_errors':errors,'status':'passed'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
                 browser.close()
                 print('UI: 12 sections, source binding/pause/resume, quotas, DLQ retry, filtered cursor, composite fixtures, response reject/cancel, posture import/dedup/plan, access, XSS, 390px — PASS')
         finally:

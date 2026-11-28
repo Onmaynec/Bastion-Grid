@@ -2,9 +2,9 @@
 const $=id=>document.getElementById(id);
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const E=escapeHtml;
-let user=null,page='overview',data={},submit=null,eventQuery={},eventCursor=null;
+let loginRevision=0,user=null,page='overview',data={},submit=null,eventQuery={},eventCursor=null,loadRevision=0;
 const pages={findings:['◉','Уязвимости','Результаты сканирования и план исправлений'],overview:['◈','Обзор','Состояние локального контура и очередь расследований'],alerts:['◇','Оповещения','Объяснимые срабатывания опубликованных правил'],assets:['▣','Активы','Устойчивые идентификаторы и наблюдаемое состояние'],events:['≋','События','Устойчивый приём, дедупликация и поиск'],rules:['⌘','Правила','Черновики, независимая публикация и replay'],cases:['▤','Расследования','Кейсы, переходы состояний и доказательства'],responses:['⇄','Реагирование','Согласование заявок · выполнение на узлах отключено'],audit:['◎','Аудит','Цепочка целостности и экспорт доказательств'],identities:['⚿','Доступ','Учётные записи, границы доступа и ротация ключей'],sessions:['◷','Сеансы','Активные браузерные сеансы и принудительное завершение'],telemetry:['⇣','Телеметрия','Источники, квоты приёма и очередь ошибок обработки']};
-async function api(path,method='GET',body,headers={}){let r=await fetch('/api/v1/'+path,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(user?.csrf?{'X-CSRF-Token':user.csrf}:{}),...headers},body:body!==undefined?JSON.stringify(body):undefined});let v=await r.json();if(!r.ok){if(r.status===401&&path!=='session'){user=null;$('shell').hidden=true;$('login').hidden=false;}throw Error(v.message||v.error_code);}return v;}
+async function api(path,method='GET',body,headers={}){const requestUser=user;let r=await fetch('/api/v1/'+path,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(user?.csrf?{'X-CSRF-Token':user.csrf}:{}),...headers},body:body!==undefined?JSON.stringify(body):undefined});let v=await r.json();if(!r.ok){if(r.status===401&&path!=='session'&&user===requestUser){leave();}throw Error(v.message||v.error_code);}return v;}
 function notice(message){$('notice').textContent=message;$('notice').hidden=false;}
 function button(label,action,id='',extra=''){return `<button class="ghost" data-action="${E(action)}" data-id="${E(id)}" ${extra}>${E(label)}</button>`;}
 function badge(value){return `<span class="badge ${['high','critical','medium'].includes(value)?value:''}">${E(value)}</span>`;}
@@ -12,7 +12,45 @@ function table(headers,rows,empty='Данных пока нет'){return rows.le
 function panel(title,content){return `<div class="panel"><div class="panel-heading"><h2>${E(title)}</h2></div>${content}</div>`;}
 function fullScope(){return user?.policy?.groups.includes('*')&&user.policy.max_sensitivity==='restricted'&&!user.policy.assigned_only;}
 async function enter(){ $('login').hidden=true;$('shell').hidden=false;$('identity').textContent=`${user.tenant} / ${user.subject} · ${user.role}`;$('nav').innerHTML=Object.entries(pages).filter(([k])=>(k!=='identities'||(user.role==='admin'&&fullScope()))&&(k!=='telemetry'||(['admin','lead','auditor'].includes(user.role)&&fullScope()))).map(([k,v])=>`<button data-page="${k}">${v[0]}　${v[1]}</button>`).join('');await load();}
-async function load(){ $('notice').hidden=true;$('page-title').textContent=pages[page][1]==='Обзор'?'Обзор безопасности':pages[page][1];$('page-subtitle').textContent=pages[page][2];$('breadcrumb').textContent='Центр безопасности / '+pages[page][1];document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('content').innerHTML='<p class="muted">Загрузка данных…</p>';try{let keys=page==='overview'?['assets','alerts','cases','responses']:['events','telemetry'].includes(page)?[]:[page];await Promise.all(keys.map(async k=>data[k]=(await api(k==='findings'?'posture/findings':k)).items));if(page==='telemetry'){const [health,sources,dead]=await Promise.all([api('telemetry/health'),api('telemetry/sources'),api('telemetry/dead-letters')]);data.telemetry={health,sources:sources.items,dead};}if(page==='events'){const result=await api('events/search','POST',eventQuery);data.events=result.items;eventCursor=result.next_cursor;}render();}catch(e){$('content').innerHTML='<div class="empty"></div>';$('content').firstChild.textContent=e.message;}}
+function leave(){
+    loadRevision++;user=null;data={};eventQuery={};eventCursor=null;
+    $('content').replaceChildren();$('identity').textContent='';
+    $('modal').close();$('fields').replaceChildren();submit=null;
+    $('shell').hidden=true;$('login').hidden=false;
+}
+async function load(){
+    if(!user)return;
+    const revision=++loadRevision,selected=page,principal=user;
+    const current=()=>revision===loadRevision&&selected===page&&principal===user;
+    $('notice').hidden=true;
+    $('page-title').textContent=pages[selected][1]==='Обзор'?'Обзор безопасности':pages[selected][1];
+    $('page-subtitle').textContent=pages[selected][2];
+    $('breadcrumb').textContent='Центр безопасности / '+pages[selected][1];
+    document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===selected));
+    $('content').innerHTML='<p class="muted">Загрузка данных…</p>';
+    try{
+        const next={};
+        const keys=selected==='overview'?['assets','alerts','cases','responses']:['events','telemetry'].includes(selected)?[]:[selected];
+        await Promise.all(keys.map(async k=>next[k]=(await api(k==='findings'?'posture/findings':k)).items));
+        let cursor=null;
+        if(selected==='telemetry'){
+            const [health,sources,dead]=await Promise.all([api('telemetry/health'),api('telemetry/sources'),api('telemetry/dead-letters')]);
+            next.telemetry={health,sources:sources.items,dead};
+        }
+        if(selected==='events'){
+            const result=await api('events/search','POST',eventQuery);
+            next.events=result.items;cursor=result.next_cursor;
+        }
+        if(!current())return;
+        Object.assign(data,next);
+        if(selected==='events')eventCursor=cursor;
+        render();
+    }catch(e){
+        if(!current())return;
+        $('content').innerHTML='<div class="empty" role="alert"></div>';
+        $('content').firstChild.textContent=e.message;
+    }
+}
 function render(){let html='';
 if(page==='overview'){let counts=[['Активы',data.assets.length,'Зарегистрировано'],['Оповещения',data.alerts.length,'Срабатывания правил'],['Открытые кейсы',data.cases.filter(x=>x.status!=='CLOSED').length,'Требуют внимания'],['На согласовании',data.responses.filter(x=>x.status==='PENDING_APPROVAL').length,'Два независимых голоса']];html=`<div class="stats">${counts.map(([a,b,c])=>`<div class="stat"><p>${a}</p><div class="number">${b}</div><small>${c}</small></div>`).join('')}</div><div class="split">${panel('Последние оповещения',alertTable(data.alerts.slice(-6)))}${panel('Границы текущей поставки','<div class="body-pad"><span class="dot"></span> Локальный контур<div class="progress"><span></span></div><p>Транзакционный приём → обнаружение → кейс → согласование.</p><p class="muted">SQLite · один узел · лабораторные ключи. OIDC, агенты и распределённая эксплуатация ещё не реализованы.</p><div class="callout">Согласованные заявки не отправляются на устройства.</div></div>')}</div>${panel('Начало работы','<div class="body-pad"><p>1. Добавьте актив. 2. Создайте правило и опубликуйте от reviewer-one. 3. Отправьте синтетические события. 4. Откройте кейс из оповещения.</p><p class="muted">Готовый сквозной сценарий: <code>python tools/demo.py</code></p></div>')}`;}
 if(page==='findings'){const manage=['admin','lead'].includes(user.role)&&fullScope();html=`<div class="toolbar">${manage?button('+ Импорт JSON','import-findings'):''}<span class="muted">Приоритет: вес уровня × критичность актива. Импортированные сведения требуют проверки.</span></div>`+panel('Находки · до 500',table(['НАЗВАНИЕ / ID','КОМПОНЕНТ','УРОВЕНЬ','ПРИОРИТЕТ','СТАТУС','ОТВЕТСТВЕННЫЙ / СРОК','ДЕЙСТВИЯ'],data.findings.map(f=>[E(f.title)+'<br><small>'+E(f.vulnerability_id)+'</small>',E(f.component)+' '+E(f.component_version),badge(f.severity),E(f.priority_score)+'/100',badge(f.status),E(f.owner||'Не назначен')+'<br>'+E(f.due_date||'Без срока')+(f.overdue?' · Просрочено':''),button('Карточка','inspect-finding',f.id)+(['admin','lead','analyst'].includes(user.role)?button('Исправление','finding-workflow',f.id):'')])));}
@@ -45,12 +83,13 @@ function policyFields(policy={groups:['lab'],max_sensitivity:'internal',assigned
 function policyValue(v){return {groups:v.groups.split(',').map(x=>x.trim()).filter(Boolean),max_sensitivity:v.max_sensitivity,assigned_only:v.assigned_only==='Да'};}
 function showKey(result){modal('Сохраните новый ключ',`<p>Ключ показывается только сейчас. Сохраните его до закрытия окна.</p><label for="issued-key">${E(result.subject)} · ${E(result.role)}</label><textarea id="issued-key" readonly>${E(result.token)}</textarea><p class="muted">Старый ключ и прежние сеансы при ротации уже недействительны.</p>`,null);}
 function inspect(title,obj){modal(title,`<pre>${E(JSON.stringify(obj,null,2))}</pre>`,null);}
-async function action(a,id){try{
+async function action(a,id){const revision=loadRevision,principal=user;const current=()=>revision===loadRevision&&principal===user;try{
 if(a==='inspect-finding')inspect('Находка и история',data.findings.find(x=>x.id===id));
-if(a==='import-findings'){const assets=(await api('assets')).items;if(!assets.length)throw Error('Сначала создайте актив');const sample={source:'manual-scanner',observed_at:new Date().toISOString(),findings:[{external_id:'scan-'+crypto.randomUUID().slice(0,8),asset_id:assets[0].id,title:'Проверка компонента',component:'demo-package',component_version:'1.0',vulnerability_id:'LAB-001',severity:'high'}]};modal('Импорт результатов сканирования',area('document','Локальный JSON: до 100 находок',JSON.stringify(sample,null,2))+'<p class="muted">Повтор того же наблюдения не меняет историю. Для нового сканирования нужен новый external_id.</p>',v=>api('posture/imports','POST',JSON.parse(v.document)));}
+if(a==='import-findings'){const assets=(await api('assets')).items;if(!current())return;if(!assets.length)throw Error('Сначала создайте актив');const sample={source:'manual-scanner',observed_at:new Date().toISOString(),findings:[{external_id:'scan-'+crypto.randomUUID().slice(0,8),asset_id:assets[0].id,title:'Проверка компонента',component:'demo-package',component_version:'1.0',vulnerability_id:'LAB-001',severity:'high'}]};modal('Импорт результатов сканирования',area('document','Локальный JSON: до 100 находок',JSON.stringify(sample,null,2))+'<p class="muted">Повтор того же наблюдения не меняет историю. Для нового сканирования нужен новый external_id.</p>',v=>api('posture/imports','POST',JSON.parse(v.document)));}
 if(a==='finding-workflow'){const f=data.findings.find(x=>x.id===id);const statuses=['open','investigating','remediation_planned','mitigated',...(['admin','lead'].includes(user.role)&&fullScope()?['accepted','fixed','false_positive']:[])];modal('План исправления',select('status','Состояние',[...new Set([...(statuses.includes(f.status)?[f.status]:[]),...statuses])])+input('owner','Ответственный (субъект)',f.owner||user.subject)+input('due_date','Срок',f.due_date||'','date').replace(' required','')+area('reason','Причина изменения')+input('evidence_id','UUID доказательства для fixed',f.evidence_id||'').replace(' required',''),v=>api(`posture/findings/${id}/workflow`,'POST',{status:v.status,owner:v.owner,due_date:v.due_date||null,reason:v.reason,...(v.evidence_id?{evidence_id:v.evidence_id}:{})},{'If-Match':String(f.version)}));}
 if(a==='new-source'){
  const [identities,assets]=await Promise.all([api('identities'),api('assets')]);
+ if(!current())return;
  const collectors=identities.items.filter(x=>x.role==='collector'&&x.status==='active');
  if(!collectors.length){notice('Сначала создайте действующую учётную запись с ролью collector.');return;}
  const choices='<label for="f-collector_id">Collector</label><select id="f-collector_id" name="collector_id">'+collectors.map(x=>`<option value="${E(x.id)}">${E(x.subject)}</option>`).join('')+'</select>';
@@ -60,7 +99,7 @@ if(a==='new-source'){
 if(a==='source-state'){const source=data.telemetry.sources.find(x=>x.id===id);modal(source.enabled?'Приостановить приём':'Возобновить приём',area('reason','Причина'),v=>api(`telemetry/sources/${id}/state`,'POST',{enabled:!source.enabled,reason:v.reason},{'If-Match':String(source.version)}));}
 if(a==='edit-quotas'){const q=data.telemetry.health.quotas;modal('Квоты текущего тенанта',input('max_events_per_minute','Событий в минуту',q.max_events_per_minute,'number')+input('max_bytes_per_day','Входных байтов в сутки',q.max_bytes_per_day,'number')+input('max_pending','Максимум ожидающих событий',q.max_pending,'number'),v=>api('telemetry/quotas','POST',Object.fromEntries(Object.entries(v).map(([k,n])=>[k,Number(n)])),{'If-Match':String(q.version)}));}
 if(a==='retry-dead'){const dead=data.telemetry.dead.items.find(x=>String(x.seq)===id);modal('Повторить обработку #'+id,area('reason','Что исправлено')+'<p class="muted">Исходное событие сохраняется. Повтор не создаёт дубликат уже зафиксированного алерта.</p>',v=>api(`telemetry/dead-letters/${id}/retry`,'POST',v,{'If-Match':String(dead.work_revision)}));}
-if(a==='more-dead'){const extra=await api('telemetry/dead-letters?after='+data.telemetry.dead.next_cursor);data.telemetry.dead.items.push(...extra.items);data.telemetry.dead.next_cursor=extra.next_cursor;render();}
+if(a==='more-dead'){const cursor=data.telemetry.dead.next_cursor;const extra=await api('telemetry/dead-letters?after='+cursor);if(!current()||data.telemetry.dead.next_cursor!==cursor)return;data.telemetry.dead.items.push(...extra.items);data.telemetry.dead.next_cursor=extra.next_cursor;render();}
 
 if(a==='new-identity')modal('Создать учётную запись',input('subject','Уникальный субъект')+select('role','Роль',['analyst','lead','auditor','collector','admin'])+input('ttl_seconds','Срок ключа в секундах (60–86400)','3600','number')+policyFields(),v=>api('identities','POST',{subject:v.subject,role:v.role,ttl_seconds:Number(v.ttl_seconds),policy:policyValue(v)}));
 if(a==='identity-policy'){const obj=data.identities.find(x=>x.id===id);modal('Политика: '+obj.subject,policyFields(obj.policy)+'<p class="muted">Сохранение завершит все сеансы этой учётной записи.</p>',v=>api(`identities/${id}/policy`,'POST',{policy:policyValue(v)},{'If-Match':String(obj.version)}));}
@@ -71,26 +110,26 @@ if(a==='new-asset')modal('Добавить актив',input('hostname','Имя 
 if(a==='new-rule')modal('Черновик правила',input('name','Название')+select('field','Поле',['event_type','outcome','process_name','severity'])+select('operator','Оператор',['eq','contains','gte'])+input('value','Значение')+select('match','Объединение',['all','any'])+select('field2','Второе условие',['Не использовать','event_type','outcome','process_name','severity'])+select('operator2','Второй оператор',['eq','contains','gte'])+input('value2','Второе значение').replace(' required','')+select('severity','Уровень',['medium','high','critical','low']),v=>{const conditions=[{field:v.field,operator:v.operator,value:v.operator==='gte'?Number(v.value):v.value}];if(v.field2!=='Не использовать')conditions.push({field:v.field2,operator:v.operator2,value:v.operator2==='gte'?Number(v.value2):v.value2});return api('rules','POST',{name:v.name,severity:v.severity,match:v.match,conditions});});
 if(a==='test-rule')modal('Проверка правила без алертов',area('fixtures','Примеры: attributes и expected (до 100)',JSON.stringify([{attributes:{event_type:'authentication',outcome:'failure'},expected:true},{attributes:{outcome:'success'},expected:false}],null,2)),v=>api(`rules/${id}/test`,'POST',{fixtures:JSON.parse(v.fixtures)}));
 if(a==='publish'){let r=data.rules.find(x=>x.id===id);await api(`rules/${id}/publish`,'POST',{}, {'If-Match':String(r.version)});await load();}
-if(a==='replay')inspect('Replay без создания алертов',await api(`rules/${id}/replay`,'POST',{}));
+if(a==='replay'){const result=await api(`rules/${id}/replay`,'POST',{});if(current())inspect('Replay без создания алертов',result);}
 if(a==='new-case')modal('Новое расследование',input('title','Название')+input('owner','Ответственный',user.subject),v=>api('cases','POST',{...v,alert_id:id},{'Idempotency-Key':crypto.randomUUID()}));
 if(a==='transition'){let c=data.cases.find(x=>x.id===id), states={NEW:['TRIAGE','CLOSED'],TRIAGE:['INVESTIGATING','CLOSED'],INVESTIGATING:['CONTAINED','RECOVERING','RESOLVED'],CONTAINED:['RECOVERING','INVESTIGATING'],RECOVERING:['RESOLVED','INVESTIGATING'],RESOLVED:['CLOSED','INVESTIGATING'],CLOSED:['INVESTIGATING']};modal('Изменить статус',select('status','Следующий статус',states[c.status])+area('reason','Причина'),v=>api(`cases/${id}/status`,'PATCH',v,{'If-Match':String(c.version)}));}
 if(a==='evidence')modal('Приобщить текстовое доказательство',input('name','Название')+area('content','Текст артефакта'),v=>api('evidence','POST',{...v,case_id:id}));
-if(a==='response'){let c=data.cases.find(x=>x.id===id),alerts=(await api('alerts')).items,asset=alerts.find(x=>x.id===c.alert_id)?.asset_id;modal('Заявка на согласование',select('action','Действие',['collect_metadata','isolate_host','release_isolation'])+area('reason','Обоснование')+'<p class="muted">Выполнение отключено. Требуются два согласующих, кроме инициатора. TTL 5 минут.</p>',v=>api('responses','POST',{...v,asset_id:asset,case_id:id}));}
+if(a==='response'){let c=data.cases.find(x=>x.id===id),alerts=(await api('alerts')).items,asset=alerts.find(x=>x.id===c.alert_id)?.asset_id;if(!current())return;modal('Заявка на согласование',select('action','Действие',['collect_metadata','isolate_host','release_isolation'])+area('reason','Обоснование')+'<p class="muted">Выполнение отключено. Требуются два согласующих, кроме инициатора. TTL 5 минут.</p>',v=>api('responses','POST',{...v,asset_id:asset,case_id:id}));}
 if(a==='reject-response'||a==='cancel-response'){const obj=data.responses.find(x=>x.id===id),op=a==='reject-response'?'reject':'cancel';modal(op==='reject'?'Отказать в согласовании':'Отменить заявку',area('reason','Причина'),v=>api(`responses/${id}/${op}`,'POST',v,{'If-Match':String(obj.version)}));}
 if(a==='approve'){let j=data.responses.find(x=>x.id===id);await api(`responses/${id}/approvals`,'POST',{}, {'If-Match':String(j.version)});await load();}
 if(a==='ingest')modal('Приём событий',area('json','JSON batch',JSON.stringify({events:[{event_id:'example-1',source_id:'lab-source',asset_id:'ID из каталога активов',event_time:new Date().toISOString(),schema_version:1,attributes:{event_type:'authentication',outcome:'failure'}}]},null,2)),v=>api('events/ingest','POST',JSON.parse(v.json)));
 if(a==='filter-events')modal('Фильтры событий',Object.entries({event_type:'Тип события',source_id:'Источник',asset_id:'UUID актива',outcome:'Исход',time_from:'Время от, ISO 8601 с часовым поясом',time_to:'Время до (не включительно)'}).map(([k,v])=>input(k,v,eventQuery[k]||'').replace(' required','')).join(''),async v=>{const query=Object.fromEntries(Object.entries(v).filter(([k,x])=>x.trim()));await api('events/search','POST',query);eventQuery=query;});
 if(a==='reset-events'){eventQuery={};await load();}
-if(a==='more-events'){const result=await api('events/search','POST',{...eventQuery,after:eventCursor});data.events.push(...result.items);eventCursor=result.next_cursor;render();}
-if(a.startsWith('inspect-')){let kind={'inspect-event':'events','inspect-alert':'alerts','inspect-case':'cases','inspect-response':'responses'}[a];inspect('Карточка объекта',data[kind].find(x=>String(kind==='events'?x.sequence:x.id)===id));}
+if(a==='more-events'){const cursor=eventCursor;const result=await api('events/search','POST',{...eventQuery,after:cursor});if(!current()||eventCursor!==cursor)return;data.events.push(...result.items);eventCursor=result.next_cursor;render();}
+if(['inspect-event','inspect-alert','inspect-case','inspect-response'].includes(a)){let kind={'inspect-event':'events','inspect-alert':'alerts','inspect-case':'cases','inspect-response':'responses'}[a];inspect('Карточка объекта',data[kind].find(x=>String(kind==='events'?x.sequence:x.id)===id));}
 if(a==='export'){let bundle=await api('evidence/export');let url=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)],{type:'application/json'}));let link=document.createElement('a');link.href=url;link.download='bastion-evidence.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('Экспорт сохранён. Проверка: python -m bastion verify bastion-evidence.json');}
-}catch(e){notice(e.message);}}
-$('login-form').addEventListener('submit',async e=>{e.preventDefault();try{user=await api('session','POST',{token:$('token').value});$('token').value='';page='overview';eventQuery={};eventCursor=null;await enter();}catch(err){$('login-error').textContent=err.message;}});
+}catch(e){if(current())notice(e.message);}}
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('login-form').querySelector('button');if(button.disabled)return;const revision=++loginRevision;button.disabled=true;try{const result=await api('session','POST',{token:$('token').value});if(revision!==loginRevision)return;user=result;$('token').value='';$('login-error').textContent='';data={};page='overview';eventQuery={};eventCursor=null;await enter();}catch(err){$('login-error').textContent=err.message;}finally{button.disabled=false;}});
 $('nav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b){page=b.dataset.page;load();}});
 $('content').addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(b)action(b.dataset.action,b.dataset.id);});
 $('refresh').addEventListener('click',load);
-$('logout').addEventListener('click',async()=>{try{await api('logout','POST',{});user=null;$('shell').hidden=true;$('login').hidden=false;}catch(e){notice(e.message);}});
+$('logout').addEventListener('click',async()=>{try{await api('logout','POST',{});leave();}catch(e){notice(e.message);}});
 $('close-modal').addEventListener('click',()=>$('modal').close());
 $('modal').addEventListener('close',()=>{if(!$('modal').open){const hadKey=!!$('issued-key');$('fields').replaceChildren();submit=null;if(hadKey)load();}});
 $('modal-form').addEventListener('submit',async e=>{e.preventDefault();if(!submit)return;$('submit-modal').disabled=true;try{const result=await submit(Object.fromEntries(new FormData(e.target)));if(result?.token){showKey(result);data.identities=[];return;}if(result?.results&&result.dry_run){$('modal').close();modal(`Проверка: ${result.passed} из ${result.total}`,table(['ПРИМЕР','ОЖИДАНИЕ','РЕЗУЛЬТАТ','ПРОВЕРКА'],result.results.map(r=>[E(r.index+1),E(r.expected),E(r.matched),r.passed?'Пройдено':'Не совпало'])),null);return;}$('modal').close();await load();}catch(err){$('form-error').textContent=err.message;}finally{$('submit-modal').disabled=false;}});
-(async()=>{try{user=await api('session');await enter();}catch{}})();
+(async()=>{const revision=loginRevision;try{const result=await api('session');if(revision===loginRevision){user=result;await enter();}}catch{}})();
