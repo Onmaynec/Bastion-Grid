@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sqlite3
+import sys
 from pathlib import Path
 
 from .core import Store, verify, Problem
@@ -79,4 +80,7 @@ def main():
 
 
 if __name__ == '__main__':
+    # Redirected output must remain valid UTF-8 on Windows as well as Linux.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     main()
