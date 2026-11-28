@@ -127,7 +127,7 @@ schemas.update({
                             'stored_events':I,'oldest_pending_seconds':{'type':['number','null']},
                             'worker':{'type':['object','null'],'properties':{'last_attempt':{'type':'number'},
                                   'last_success':{'type':['number','null']},'last_error_code':{'type':['string','null']}}},
-                            'quotas':ref('Quotas'),'profile':{'const':'local-sqlite'},'automatic_attempts':{'const':3},
+                            'quotas':ref('Quotas'),'profile':enum('local-sqlite','local-postgresql'),'automatic_attempts':{'const':3},
                             'status':enum('ok','backlog','degraded')}},
     'DeadLetters':obj({'items':{'type':'array','items':obj({'seq':I,'source_id':S,'event_id':S,'attempts':I,
                         'error_code':S,'work_revision':I,'accepted_at':{'type':'number'}},
@@ -161,6 +161,12 @@ def endpoint(path,method,summary,request=None,response='Resource',version=False,
     if params: op['parameters']=params
     if request: op['requestBody']={'required':True,'content':{'application/json':{'schema':ref(request)}}}
     paths.setdefault('/api/v1/'+path,{})[method]=op
+
+for name in ('Collection','FindingList','IdentityList','SessionList','SourceList'):
+    schemas[name]['properties'].update({
+        'limit': {'type':'integer','minimum':1,'maximum':500},
+        'next_cursor': {'type':['string','integer','null']} if name=='Collection' else {'type':['string','null']}})
+    schemas[name]['required'] = list(dict.fromkeys(schemas[name]['required']+['limit','next_cursor']))
 
 for collection in ['assets','rules','alerts','cases','responses','evidence','audit']:
     endpoint(collection,'get','Список '+collection,response='Collection')
@@ -202,6 +208,13 @@ paths['/api/v1/telemetry/dead-letters']['get']['parameters']=[
 ]
 endpoint('telemetry/dead-letters/{id}/retry','post','Повторить обработку без изменения исходного события',
          'RetryDead','Requeued',version=True)
+
+for route in ['assets','rules','alerts','cases','responses','evidence','audit',
+              'identities','sessions','posture/findings','telemetry/sources']:
+    paths['/api/v1/'+route]['get']['parameters'] = [
+        {'name':'after','in':'query','schema':{'type':'integer','minimum':0} if route=='audit' else {'type':'string','maxLength':200}},
+        {'name':'limit','in':'query','schema':{'type':'integer','minimum':1,'maximum':500,'default':500}},
+    ]
 for item in paths.values():
     for operation in item.values():
         operation['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'},

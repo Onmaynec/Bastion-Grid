@@ -17,6 +17,8 @@
 | Evidence/response completion | PKI/KMS, immutable vault, signatures, agent receipts, bounded reversible actions | Quorum/MFA, TTL, rollback и verifier с trust anchor |
 | 0.7.0 Local Posture | Импорт находок, дедупликация, provenance, приоритет, план исправления | Локальные регрессии; промышленный Posture не завершён |
 | 0.7.1 Stability & Release Recovery | UI, backup/restore, версия, защищённый выпуск | Зелёный CI и проверенный prerelease; local-lab |
+| 0.8.0 Storage Foundation | PostgreSQL lab, RLS, pooling, SQLite import, pagination, outbox | Миграция с сохранением контрольных сумм, отрицательные tenant-пробы, backup/restore |
+| 0.9.0 Enterprise Identity | OIDC Code+PKCE, MFA assurance, сессии и mapping, подписанные политики | IAM/TEN P0; независимые отрицательные проверки |
 | Posture completion | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
 | OMEGA P4–P8 | Graph/hunting, NDR, cloud/Kubernetes/identity, OT/email/TI, SOAR, UEBA/ML | Изолированные модули, replay, safety и privacy gates |
 | OMEGA P9–P10 | Region federation, fencing, KMS grants, supply chain, compliance | DR game days, residency, signed provenance |
@@ -24,4 +26,4 @@
 
 Числа 12k EPS R1, 85k steady EPS и 300k surge EPS R2 остаются целевыми показателями, а не результатами этой версии. Нельзя закрывать performance-пункты по unit-тестам SQLite. Нельзя закрывать WIN/MAC signing по сборке исходников без сертификатов, entitlement и проверки на соответствующих ОС.
 
-Ближайший блокирующий результат: промышленная IAM-модель и PostgreSQL tenant enforcement. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.
+Ближайший блокирующий результат: промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.

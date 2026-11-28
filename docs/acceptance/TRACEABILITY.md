@@ -1,4 +1,4 @@
-# Матрица реализации 0.7.1
+# Матрица реализации 0.8.0
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -14,10 +14,10 @@
 | IAM-008 | not_implemented |  |
 | IAM-009 | partial_lab | test_revocation_immediate, test_rotation_invalidates_all_target_cookies_and_old_bearer |
 | IAM-010 | partial_lab | test_sessions_list_hides_secrets, test_revoke_one_session_keeps_other |
-| IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads |
+| IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_10000_scoped_reads, test_search_cursor_and_filter |
+| TEN-002 | partial_lab | test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another |
@@ -160,7 +160,7 @@
 | INT-002 | not_implemented |  |
 | INT-003 | not_implemented |  |
 | INT-004 | not_implemented |  |
-| INT-005 | partial_lab | test_search_cursor_and_filter |
+| INT-005 | partial_lab | test_search_cursor_and_filter, test_all_pages_and_scope, test_findings_priority_pages, test_identity_pages |
 | INT-006 | partial_lab | test_error_contract_and_no_stacktrace |
 | INT-007 | not_implemented |  |
 | INT-008 | not_implemented |  |
@@ -189,11 +189,11 @@
 | OPS-002 | not_implemented |  |
 | OPS-003 | not_implemented |  |
 | OPS-004 | not_implemented |  |
-| OPS-005 | partial_lab | test_backup_restores_cases_and_evidence, test_live_wal_backup_preserves_posture_and_evidence, test_backup_refuses_existing_destination, test_cli_backup_legacy_without_migrating_source |
+| OPS-005 | partial_lab | test_04_backup_restore, test_backup_restores_cases_and_evidence, test_live_wal_backup_preserves_posture_and_evidence, test_backup_refuses_existing_destination, test_cli_backup_legacy_without_migrating_source |
 | OPS-006 | not_implemented |  |
 | OPS-007 | not_implemented |  |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
+| OPS-009 | partial_lab | test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
 | OPS-012 | not_implemented |  |

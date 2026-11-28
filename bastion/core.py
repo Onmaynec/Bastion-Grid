@@ -72,13 +72,26 @@ def exact_fields(body, allowed, required=()):
     require(set(required) <= set(body), message='Отсутствуют обязательные поля')
 
 
+def page_result(items, limit, key='id'):
+    return {'items': items[:limit], 'limit': limit,
+            'next_cursor': items[limit-1][key] if len(items) > limit else None}
+
+
 class Store:
+    storage_profile = 'sqlite'
+
     def __init__(self, path):
         self.path = str(path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             self.migration_backup = migrate(db)
+        self._init_components()
+
+    def close(self):
+        pass
+
+    def _init_components(self):
         from .access import AccessControl
         self.access = AccessControl(self)
         from .telemetry import Telemetry
@@ -202,20 +215,40 @@ class Store:
         return dict(id=uid(), tenant_id=p['tenant'], version=1, created_at=utc(),
                     created_by=p['subject'], **fields)
 
-    def list(self, p, kind):
+    def collection(self, p, kind, after=None, limit=500):
         self.authorize(p, 'audit' if kind == 'audit' else 'read')
+        require(type(limit) is int and 1 <= limit <= 500)
+        if kind == 'audit':
+            after = 0 if after is None else after
+            require(type(after) is int and 0 <= after <= 9223372036854775807)
+            with self.connect() as db:
+                rows = db.execute('SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? AND seq>? '
+                                  'ORDER BY seq LIMIT ?', (p['tenant'], after, limit+1))
+                items = [dict(r) | {'body': json.loads(r['body'])} for r in rows]
+            return page_result(items, limit, 'seq')
+        after = '' if after is None else after
+        require(isinstance(after, str) and len(after) <= 200)
         with self.connect() as db:
-            if kind == 'audit':
-                return [dict(r) | {'body': json.loads(r['body'])} for r in db.execute(
-                    'SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? ORDER BY seq', (p['tenant'],))]
+            db.execute('BEGIN')
             items = []
-            for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? ORDER BY id', (p['tenant'], kind)):
+            for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? AND id>? ORDER BY id',
+                                  (p['tenant'], kind, after)):
                 obj = json.loads(row[0])
                 if self.visible(db, p, kind, obj):
                     items.append(obj)
-                    if len(items) == 500:
+                    if len(items) > limit:
                         break
-            return items
+        return page_result(items, limit, 'id')
+
+    def list(self, p, kind):
+        # Retain the in-process API for fixtures and independently verified exports.
+        items, cursor = [], None
+        while True:
+            page = self.collection(p, kind, cursor)
+            items.extend(page['items'])
+            cursor = page['next_cursor']
+            if cursor is None:
+                return items
 
     def create_asset(self, p, body):
         self.authorize(p, 'asset')

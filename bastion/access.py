@@ -5,7 +5,7 @@ import secrets
 import sqlite3
 import time
 
-from .core import Problem, ROLES, canonical, exact_fields, require, text_field, uid
+from .core import page_result, Problem, ROLES, canonical, exact_fields, require, text_field, uid
 from .policy import DEFAULT_POLICY, SENSITIVITY, policy_of, unrestricted
 
 
@@ -35,12 +35,13 @@ class AccessControl:
         self.store.authorize(p, 'identity')
         require(unrestricted(p), 'forbidden', 'Управление доступом требует полного scope тенанта', 403)
 
-    def list_identities(self, p):
+    def list_identities(self, p, after='', limit=500):
         self.manage(p)
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
-            rows = db.execute('SELECT * FROM identities WHERE tenant=? ORDER BY subject LIMIT 501', (p['tenant'],)).fetchall()
-        require(len(rows) <= 500, 'query_budget', 'Больше 500 identities: требуется административная выгрузка', 422)
-        return {'items': [public_identity(r) for r in rows]}
+            rows = db.execute('SELECT * FROM identities WHERE tenant=? AND id>? ORDER BY id LIMIT ?',
+                              (p['tenant'], after, limit+1)).fetchall()
+        return page_result([public_identity(r) for r in rows], limit)
 
     def issue(self, p, body):
         self.manage(p)
@@ -120,17 +121,17 @@ class AccessControl:
                 result |= {'token': token, 'token_display': 'once'}
             return result
 
-    def sessions(self, p):
+    def sessions(self, p, after='', limit=500):
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
             rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,i.subject,i.role FROM sessions s '
                               'JOIN identities i ON i.token_hash=s.identity_hash WHERE i.tenant=? AND '
-                              'i.revoked=0 AND i.expires>? AND s.expires>? '+
+                              'i.revoked=0 AND i.expires>? AND s.expires>? AND s.id>? '+
                               ('' if p['role'] == 'admin' and unrestricted(p) else 'AND i.subject=? ')+
-                              'ORDER BY s.created_at DESC LIMIT 501',
-                              (p['tenant'], time.time(), time.time())+
-                              (() if p['role'] == 'admin' and unrestricted(p) else (p['subject'],))).fetchall()
-        require(len(rows) <= 500, 'query_budget', 'Лимит списка сеансов превышен', 422)
-        return {'items': [dict(row) for row in rows]}
+                              'ORDER BY s.id LIMIT ?',
+                              (p['tenant'], time.time(), time.time(), after)+
+                              (() if p['role'] == 'admin' and unrestricted(p) else (p['subject'],))+(limit+1,)).fetchall()
+        return page_result([dict(row) for row in rows], limit)
 
     def end_session(self, p, session_id):
         with self.store.tx() as db:

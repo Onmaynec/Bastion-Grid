@@ -1,13 +1,13 @@
 # Архитектура локального контура
 
-Версия 0.7.1 реализует сервер с SQLite-БД и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.8.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
     B["Браузер SOC"] --> H["HTTP API · loopback"]
     C["Синтетический collector"] --> H
     H --> A["Сессия, роль, tenant scope"]
-    A --> D["SQLite WAL · транзакции"]
+    A --> D["SQLite WAL / PostgreSQL · транзакции"]
     W["Detection worker"] --> D
     D --> E["Экспорт доказательств"]
     E --> V["Независимый verifier"]
@@ -75,3 +75,14 @@ Posture использует objects(kind=findings) и текущую схему
 ## Стабилизация в 0.7.1
 
 CLI backup открывает существующий источник read-only, не вызывая миграцию; destination резервируется с O_EXCL, снимок проходит quick_check. При ошибке незавершённый файл удаляется. Миграции используют тот же механизм и прерываются до изменения схемы при невозможности сохранить snapshot. Схема остаётся 3. В UI загрузки привязаны к номеру запроса и текущему сеансу; устаревшие ответы не обновляют DOM. Выпуск запускается только после тестов, проверки QA-зависимостей и браузерного сценария текущего commit в том же workflow.
+
+## Storage Foundation (0.8.0)
+
+- SQLite schema 3 остаётся default. PostgreSQL schema migration 001 отдельно ведёт checksum ledger.
+- Один server/worker process обслуживает один tenant под выделенной LOGIN-ролью. RLS FORCE и private role map на session_user; никаких доверенных HTTP tenant headers или изменяемых tenant GUC. Роль не владеет таблицами и не получает BYPASSRLS/CREATEROLE.
+- Нормализованы identities, sessions (tenant FK), event metadata, detections (tenant FK), source bindings, idempotency, quotas, audit, counters и outbox. Resource documents и canonical evidence JSON остаются текстовыми, чтобы сохранить байтовую семантику, хеши и совместимость.
+- Pool с ограничением числа соединений; snapshot REPEATABLE READ для чтений, advisory transaction lock по tenant для write-транзакций. Между процессами одного tenant сохраняется порядок audit/ACK/worker. Это не проверка throughput или HA.
+- AFTER INSERT audit trigger пишет outbox со ссылкой на audit seq и hash. Ретрансляции, broker, retry delivery и remote execution отсутствуют. Исторический аудит при импорте также образует исторический outbox.
+- Все коллекции получают cursor pagination; findings глобально по приоритету с ограниченным heap, но просмотром всех видимых находок. Межстраничная согласованность не гарантирована при конкурентном изменении данных. Экспорт доказательств целиком использует единый snapshot.
+
+См. [runbook PostgreSQL](runbooks/POSTGRESQL.md).

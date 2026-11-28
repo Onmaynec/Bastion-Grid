@@ -1,0 +1,116 @@
+"""Offline, all-or-nothing SQLite schema-3 tenant import with digest verification."""
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+from pathlib import Path
+from contextlib import closing
+
+from .core import ZERO, Problem, canonical, verify
+from .migrations import CURRENT_SCHEMA
+from .postgres import PostgresStore
+
+# Parent tables precede children. Column order is part of the versioned import contract.
+TABLES = {
+    'identities': 'token_hash tenant subject role expires revoked id version policy',
+    'sessions': 'token_hash identity_hash csrf expires id created_at last_seen',
+    'objects': 'tenant kind id version body',
+    'events': 'seq tenant source_id event_id event_time body digest processed work_state attempts next_attempt error_code work_revision accepted_at',
+    'audit': 'seq tenant body prev_hash hash',
+    'idempotency': 'tenant subject operation key digest object_id',
+    'detections': 'tenant rule_id rule_version event_seq alert_id',
+    'sources': 'id tenant source_id name collector_id asset_ids enabled version created_at last_seen accepted_count duplicate_count',
+    'telemetry_quotas': 'tenant max_events_per_minute max_bytes_per_day max_pending version',
+    'telemetry_usage': 'tenant period bucket events bytes',
+    'worker_progress': 'tenant last_attempt last_success last_error_code',
+}
+
+
+def read_rows(db, table, tenant, sqlite_source):
+    cols = TABLES[table].split()
+    selected = ','.join('s.'+c for c in cols)
+    if sqlite_source and table == 'sessions':
+        statement = f'SELECT {selected} FROM sessions s JOIN identities i ON i.token_hash=s.identity_hash WHERE i.tenant=?'
+    else:
+        statement = f'SELECT {selected} FROM {table} s WHERE s.tenant=?'
+    # Compare canonical values not DB specific text rendering or collation.
+    return [tuple(row[i] for i in range(len(cols))) for row in db.execute(statement, (tenant,))]
+
+
+def fingerprint(rows):
+    h = hashlib.sha256()
+    for row in sorted(canonical(row) for row in rows):
+        h.update(row.encode() + b'\n')
+    return {'count': len(rows), 'sha256': h.hexdigest()}
+
+
+def validate_evidence(db, tenant):
+    audit = [dict(seq=r[0], body=json.loads(r[1]), prev_hash=r[2], hash=r[3]) for r in db.execute(
+        'SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? ORDER BY seq', (tenant,))]
+    evidence = [json.loads(r[0]) for r in db.execute(
+        "SELECT body FROM objects WHERE tenant=? AND kind='evidence' ORDER BY id", (tenant,))]
+    checkpoint = audit[-1]['hash'] if audit else ZERO
+    verify({'format':'bastion-evidence-v1','tenant_id':tenant,'checkpoint':checkpoint,'audit':audit,
+            'evidence':evidence,'signature':None,'trust':'unanchored-local-hash-chain'})
+    return checkpoint
+
+
+def import_tenant(source_path, store):
+    tenant = store.tenant
+    with closing(sqlite3.connect(Path(source_path).resolve(strict=True).as_uri()+'?mode=ro', uri=True)) as source:
+        source.execute('BEGIN')
+        if source.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or source.execute('PRAGMA foreign_key_check').fetchone():
+            raise ValueError('SQLite integrity check failed')
+        if source.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] != CURRENT_SCHEMA:
+            raise ValueError('Upgrade SQLite to schema 3 before importing')
+        if not source.execute('SELECT 1 FROM identities WHERE tenant=?', (tenant,)).fetchone():
+            raise ValueError('Source tenant not found')
+        checkpoint = validate_evidence(source, tenant)
+        with store.tx() as target:
+            for table in (*TABLES, 'tenant_counters', 'outbox'):
+                if target.execute(f'SELECT 1 FROM {table} WHERE tenant=? LIMIT 1', (tenant,)).fetchone():
+                    raise ValueError('Target tenant must be empty; no data was changed')
+            report = {}
+            for table, columns in TABLES.items():
+                cols = columns.split()
+                rows = read_rows(source, table, tenant, True)
+                # Sessions acquire the tenant via the bound login's column default.
+                placeholders = ','.join('?' for _ in cols)
+                for row in rows:
+                    target.execute(f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})", row)
+                expected = fingerprint(rows)
+                if fingerprint(read_rows(target, table, tenant, False)) != expected:
+                    raise ValueError('Migration digest mismatch: '+table)
+                report[table] = expected
+            for stream in ('events', 'audit'):
+                maximum = target.execute(f'SELECT COALESCE(MAX(seq),0) FROM {stream} WHERE tenant=?', (tenant,)).fetchone()[0]
+                target.execute('INSERT INTO tenant_counters VALUES(?,?,?)', (tenant, stream, maximum))
+            if validate_evidence(target, tenant) != checkpoint:
+                raise ValueError('Migration checkpoint mismatch')
+            if target.execute('SELECT COUNT(*) FROM outbox WHERE tenant=?', (tenant,)).fetchone()[0] != report['audit']['count']:
+                raise ValueError('Outbox integrity mismatch')
+    return {'tenant':tenant,'verified':True,'source_schema':CURRENT_SCHEMA,'checkpoint':checkpoint,'tables':report}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source')
+    parser.add_argument('--tenant', required=True)
+    args = parser.parse_args()
+    dsn = os.environ.get('BASTION_POSTGRES_DSN')
+    if not dsn:
+        parser.error('Set BASTION_POSTGRES_DSN')
+    store = None
+    try:
+        store = PostgresStore(dsn, args.tenant)
+        print(json.dumps(import_tenant(args.source, store), indent=2, ensure_ascii=False))
+    except (OSError, sqlite3.Error, RuntimeError, ValueError, Problem):
+        parser.exit(1, 'Import failed; source unchanged, target transaction rolled back\n')
+    finally:
+        if store:
+            store.close()
+
+
+if __name__ == '__main__':
+    main()

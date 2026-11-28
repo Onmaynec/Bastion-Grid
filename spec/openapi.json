@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BASTION GRID local lab API",
-    "version": "0.7.1",
+    "version": "0.8.0",
     "description": "Контракт реализованного лабораторного подмножества. Отличия маршрутов от целевого RFP — ADR-004. Не production API."
   },
   "servers": [
@@ -151,6 +151,26 @@
           },
           {
             "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
           }
         ]
       },
@@ -461,6 +481,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       },
       "post": {
@@ -770,6 +810,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       }
     },
@@ -913,6 +973,26 @@
           },
           {
             "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
           }
         ]
       },
@@ -1232,6 +1312,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       },
       "post": {
@@ -1541,6 +1641,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       },
       "post": {
@@ -1849,6 +1969,26 @@
           },
           {
             "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
           }
         ]
       }
@@ -3593,6 +3733,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       }
     },
@@ -4709,6 +4869,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       },
       "post": {
@@ -5576,6 +5756,26 @@
           {
             "sessionCookie": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
         ]
       }
     },
@@ -5896,6 +6096,26 @@
           },
           {
             "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
           }
         ]
       },
@@ -7533,7 +7753,8 @@
         "type": "object",
         "required": [
           "items",
-          "limit"
+          "limit",
+          "next_cursor"
         ],
         "properties": {
           "items": {
@@ -7543,7 +7764,13 @@
             }
           },
           "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "next_cursor": {
             "type": [
+              "string",
               "integer",
               "null"
             ]
@@ -8047,16 +8274,25 @@
             }
           },
           "limit": {
-            "const": 500
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
           },
           "priority_model": {
             "const": "severity-weight-times-asset-criticality"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "items",
           "limit",
-          "priority_model"
+          "priority_model",
+          "next_cursor"
         ]
       },
       "AccessPolicy": {
@@ -8268,10 +8504,23 @@
                 }
               }
             }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "next_cursor"
         ]
       },
       "IdentityList": {
@@ -8283,10 +8532,23 @@
             "items": {
               "$ref": "#/components/schemas/Identity"
             }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "next_cursor"
         ]
       },
       "RevokedSession": {
@@ -8421,10 +8683,23 @@
             "items": {
               "$ref": "#/components/schemas/Source"
             }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "items"
+          "items",
+          "limit",
+          "next_cursor"
         ]
       },
       "SourceState": {
@@ -8544,7 +8819,11 @@
             "$ref": "#/components/schemas/Quotas"
           },
           "profile": {
-            "const": "local-sqlite"
+            "type": "string",
+            "enum": [
+              "local-sqlite",
+              "local-postgresql"
+            ]
           },
           "automatic_attempts": {
             "const": 3

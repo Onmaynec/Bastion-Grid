@@ -142,6 +142,13 @@ class Handler(BaseHTTPRequestHandler):
                 'policy': json.loads(p['policy']), 'version': p['version']}, {
             'Set-Cookie': f'bg_session={session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=900'}
 
+    def collection_query(self, numeric=False):
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        require(set(query) <= {'after', 'limit'} and all(len(v) == 1 for v in query.values()))
+        after = query.get('after', ['0' if numeric else ''])[0]
+        limit = int(query.get('limit', ['500'])[0])
+        return (int(after) if numeric else after, limit)
+
     def dispatch(self):
         self.request_id = uid()
         try:
@@ -157,7 +164,8 @@ class Handler(BaseHTTPRequestHandler):
                 mime = {'/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css', '/favicon.svg': 'image/svg+xml'}[path]
                 return self.reply(200, (WEB/filename).read_bytes(), content_type=mime+'; charset=utf-8')
             if self.command == 'GET' and path == '/healthz':
-                return self.reply(200, {'status': 'ok', 'version': __version__, 'profile': 'local-lab'})
+                return self.reply(200, {'status': 'ok', 'version': __version__, 'profile': 'local-lab',
+                                        'storage': self.server.store.storage_profile})
             body = self.body() if self.command in {'POST', 'PATCH'} else {}
             if path == '/api/v1/session' and self.command == 'POST':
                 result, headers = self.login(body)
@@ -180,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             tail = parts[2:]
             result = None
             if tail == ['telemetry', 'sources'] and self.command == 'GET':
-                result = s.telemetry.sources(p)
+                result = s.telemetry.sources(p, *self.collection_query())
             elif tail == ['telemetry', 'sources'] and self.command == 'POST':
                 result = s.telemetry.create_source(p, body)
             elif len(tail) == 4 and tail[:2] == ['telemetry', 'sources'] and tail[3] == 'state' and self.command == 'POST':
@@ -199,18 +207,18 @@ class Handler(BaseHTTPRequestHandler):
                 require(tail[2].isdecimal())
                 result = s.telemetry.retry_dead(p, int(tail[2]), body, self.version())
             elif tail == ['identities'] and self.command == 'GET':
-                result = s.access.list_identities(p)
+                result = s.access.list_identities(p, *self.collection_query())
             elif tail == ['identities'] and self.command == 'POST':
                 result = s.access.issue(p, body)
             elif len(tail) == 3 and tail[0] == 'identities' and tail[2] in {'rotate', 'revoke', 'policy'} and self.command == 'POST':
                 result = s.access.change(p, tail[1], tail[2], body, self.version())
             elif tail == ['sessions'] and self.command == 'GET':
-                result = s.access.sessions(p)
+                result = s.access.sessions(p, *self.collection_query())
             elif len(tail) == 3 and tail[0] == 'sessions' and tail[2] == 'revoke' and self.command == 'POST':
                 exact_fields(body, [])
                 result = s.access.end_session(p, tail[1])
             elif self.command == 'GET' and len(tail) == 1 and tail[0] in collections:
-                result = {'items': s.list(p, tail[0]), 'limit': 500 if tail[0] != 'audit' else None}
+                result = s.collection(p, tail[0], *self.collection_query(tail[0] == 'audit'))
             elif self.command == 'GET' and tail == ['evidence', 'export']:
                 result = s.export(p)
             elif self.command == 'POST' and tail == ['assets']:
@@ -226,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == 'POST' and len(tail) == 3 and tail[0] == 'responses' and tail[2] in ('reject', 'cancel'):
                 result = s.finish_response(p, tail[1], tail[2], body, self.version())
             elif tail == ['posture', 'findings'] and self.command == 'GET':
-                result = s.posture.list(p)
+                result = s.posture.list(p, *self.collection_query())
             elif tail == ['posture', 'imports'] and self.command == 'POST':
                 result = s.posture.ingest(p, body)
             elif len(tail) == 4 and tail[:2] == ['posture', 'findings'] and tail[3] == 'workflow' and self.command == 'POST':

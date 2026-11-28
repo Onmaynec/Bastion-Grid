@@ -1,11 +1,11 @@
-## BASTION GRID 0.7.1 — Стабилизация и восстановление выпуска
+## BASTION GRID 0.8.0 — Storage Foundation
 
-- Исправлен браузерный сценарий раздела «Уязвимости», открытие карточки и переключение разделов при задержках API.
-- Проверка 12 разделов на свежем синтетическом стенде: заголовки, регрессии действий, ошибки JavaScript и консоли, XSS, мобильная ширина, поздний ответ API.
-- Резервное копирование без изменения источника; запрет перезаписи, проверка целостности, восстановление кейсов, находок и доказательств.
-- CI на Windows/Linux, браузерная проверка Chromium, аудит закреплённых QA-зависимостей и согласованность версии являются обязательными условиями публикации.
-- Архив из проверенного commit, контрольные суммы и release-manifest.json с версией, профилем и SHA commit.
+- SQLite Local Lab остаётся default; введён опциональный PostgreSQL 16+ lab-профиль с pool, RLS FORCE, tenant-local counters и отдельным versioned schema ledger.
+- RLS привязывает LOGIN к tenant через session_user, независимо от HTTP tenant и GUC. Составные FK защищают sessions, detections, sources.
+- Offline SQLite schema 3 → PostgreSQL: контрольные суммы всех 11 исходных таблиц, сохранение последовательностей и проверка audit/evidence.
+- Cursor pagination всех коллекций, transactional outbox без внешнего dispatch; сохранены 12 разделов консоли.
+- Публикация проверенного source archive только после Linux/Windows, Chromium, PostgreSQL integration (изоляция/импорт/restore), dependency audit и контроля версии.
 
-Обновление: остановите старый сервер, сохраните backup и файл ключей, запустите новую версию без init. Схема 3, 43 операции API. См. docs/runbooks/LOCAL_LAB.md.
+[PostgreSQL runbook](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/POSTGRESQL.md)
 
-Предварительный релиз локального стенда. Реальное реагирование отключено; формальная приёмка OMEGA не проводилась.
+Это лабораторный prerelease. Production OIDC, TLS, HA, broker, agent execution, performance и формальная приёмка OMEGA R2 не заявляются.

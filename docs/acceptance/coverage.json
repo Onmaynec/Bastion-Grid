@@ -1,5 +1,5 @@
 {
-  "release": "0.7.1",
+  "release": "0.8.0",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -83,7 +83,8 @@
       "status": "partial_lab",
       "tests": [
         "test_cross_tenant_transition",
-        "test_10000_scoped_reads"
+        "test_10000_scoped_reads",
+        "test_03_rls_and_outbox"
       ],
       "accepted": false
     },
@@ -108,7 +109,9 @@
       "status": "partial_lab",
       "tests": [
         "test_10000_scoped_reads",
-        "test_search_cursor_and_filter"
+        "test_search_cursor_and_filter",
+        "test_03_rls_and_outbox",
+        "test_all_pages_and_scope"
       ],
       "accepted": false
     },
@@ -1053,7 +1056,10 @@
       "id": "INT-005",
       "status": "partial_lab",
       "tests": [
-        "test_search_cursor_and_filter"
+        "test_search_cursor_and_filter",
+        "test_all_pages_and_scope",
+        "test_findings_priority_pages",
+        "test_identity_pages"
       ],
       "accepted": false
     },
@@ -1231,6 +1237,7 @@
       "id": "OPS-005",
       "status": "partial_lab",
       "tests": [
+        "test_04_backup_restore",
         "test_backup_restores_cases_and_evidence",
         "test_live_wal_backup_preserves_posture_and_evidence",
         "test_backup_refuses_existing_destination",
@@ -1260,6 +1267,8 @@
       "id": "OPS-009",
       "status": "partial_lab",
       "tests": [
+        "test_01_migrations_and_role_rejection",
+        "test_02_import_and_workflow",
         "test_v1_upgrade_preserves_data_and_keys_closes_sessions",
         "test_future_schema_fails_closed",
         "test_v2_to_v3_preserves_live_sessions_and_event_state",
