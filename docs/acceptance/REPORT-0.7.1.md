@@ -19,3 +19,13 @@
 Локально на Python 3.12 пройдены 172 unit/integration/HTTP/contract теста, compileall, node --check, генерация OpenAPI/матрицы и проверка версии. Аудит четырёх закреплённых QA-пакетов через pip-audit: известных уязвимостей не найдено. Это не означает полный аудит всех компонентов Python/Chromium/ОС. Chromium на локальном ограниченном исполнителе не смог открыть системный сокет; браузерный результат должен быть подтверждён GitHub Actions. Актуальные результаты текущего проверенного commit и публикации доступны в [GitHub Actions](https://github.com/Onmaynec/Bastion-Grid/actions) и [Releases](https://github.com/Onmaynec/Bastion-Grid/releases). Артефакт soc-ui-check содержит скриншоты и result.json при успехе.
 
 Ограничения прежние: нет production OIDC, RLS, PKI/KMS, WORM, подписанных агентов и исполнения операций на устройствах. Формальные AT: 0/192; OMEGA E2E: 0/16.
+
+## Подтверждённый результат CI и публикации
+
+[Tests #46181870938](https://github.com/Onmaynec/Bastion-Grid/actions/runs/46181870938), commit `bea08c2debc8ee924926fa4afd48ce1dc453109c`: итог success. Все 172 теста прошли на Windows и Linux; compileall, синтаксис JavaScript, генерация контрактов и проверка версии успешны. Аудит закреплённых QA-зависимостей: известных уязвимостей не найдено.
+
+Chromium: 12 разделов, переключение с задержанным API, импорт/дедупликация/планирование находок, provenance, квоты, DLQ, поиск, правила, реагирование, доступ, XSS и ширина 390 px — PASS. [Артефакт soc-ui-check](https://github.com/Onmaynec/Bastion-Grid/actions/runs/46181870938/artifacts/15277213689) содержит результаты браузерной проверки.
+
+Шаг release / release завершён успешно. [v0.7.1](https://github.com/Onmaynec/Bastion-Grid/releases/tag/v0.7.1) опубликован как prerelease; тег указывает на проверенный commit. Артефакты: `Bastion-Grid-source.zip`, `release-manifest.json` и `SHA256SUMS`. Проверка контрольных сумм при упаковке успешна. SHA-256 архива: `f48925778dcb27595df8b347b16c5f56d6740034322a94d02fe94c551fb30ea0`.
+
+Локальная версия 0.7.1 прошла критерий выпуска. Это не формальная приёмка RFP R2 и не разрешение на промышленное развёртывание.
