@@ -16,3 +16,7 @@
 ## Границы
 
 Документы ресурсов хранятся как canonical JSON; нормализованы tenant keys и основные relational tables. Один runtime process на tenant. Операции одного tenant сериализованы; масштабирование/performance/HA ещё не проверены. Outbox хранит записи, но не отправляет их. Нет production identity, TLS, подписанного evidence, enterprise backup/PITR и remote execution. AT 0/192; OMEGA E2E 0/16.
+
+## Первая сборка
+
+[CI #46195492589](https://github.com/Onmaynec/Bastion-Grid/actions/runs/46195492589), commit fa6b0d3: реальные PostgreSQL 16 tests 4/4 (migration, import, RLS/outbox, dump/restore), Linux и dependency audit прошли. Chromium остановился на устаревшем точном заголовке «Находки · до 500» после перехода на курсорную пагинацию. Локатор приведён к новому заголовку, добавлена проверка загрузки коллекции после 500 строк и HTTP-прогон PostgreSQL. Релиз не был опубликован из-за обязательного browser gate.

@@ -85,7 +85,7 @@ def verify_ui(args, directory, output):
                     'assets':'Каталог активов', 'events':'События · порядок приёма',
                     'rules':'Версии правил', 'cases':'Расследования', 'responses':'Заявки',
                     'audit':'Журнал текущего тенанта', 'identities':'Доступ к тенанту',
-                    'sessions':'Активные сеансы', 'telemetry':None, 'findings':'Находки · до 500',
+                    'sessions':'Активные сеансы', 'telemetry':None, 'findings':'Находки · по приоритету',
                 }
                 assert page.locator('#nav [data-page]').count() == len(sections)
                 for key, heading in sections.items():
@@ -267,6 +267,22 @@ def verify_ui(args, directory, output):
                 page.locator('#submit-modal').click()
                 page.locator('#modal').wait_for(state='hidden')
                 page.get_by_role('cell', name='revoked', exact=True).wait_for()
+                # Exercise collection pagination beyond the old 500-row ceiling.
+                with server.store.tx() as db:
+                    for i in range(501):
+                        obj=server.store.base(principal,hostname=f'ui-page-{i}',os='Linux',
+                                              owner='operator',group='pagination',sensitivity='internal',
+                                              criticality=3,presence='unknown')
+                        server.store.put(db,principal,'assets',obj,'asset.created')
+                expected=len(server.store.list(principal,'assets'))
+                page.locator('[data-page="assets"]').click()
+                more=page.locator('[data-action="more-collection"][data-id="assets"]')
+                more.wait_for()
+                assert page.locator('#content tbody tr').count()==500
+                more.click()
+                more.wait_for(state='hidden')
+                assert page.locator('#content tbody tr').count()==expected
+                page.screenshot(path=str(output/'collection-pagination.png'),full_page=False)
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.locator('[data-page="overview"]').click()
                 page.locator('.stats').wait_for()
@@ -275,9 +291,9 @@ def verify_ui(args, directory, output):
                 page.locator('#logout').click()
                 page.locator('#login').wait_for(state='visible')
                 assert not errors, errors
-                (output/'result.json').write_text(json.dumps({'sections':list(sections),'javascript_errors':errors,'status':'passed'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+                (output/'result.json').write_text(json.dumps({'sections':list(sections),'javascript_errors':errors,'collection_pagination':True,'status':'passed'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
                 browser.close()
-                print('UI: 12 sections, source binding/pause/resume, quotas, DLQ retry, filtered cursor, composite fixtures, response reject/cancel, posture import/dedup/plan, access, XSS, 390px — PASS')
+                print('UI: 12 sections, source binding/pause/resume, quotas, DLQ retry, filtered cursor, collection pagination, composite fixtures, response reject/cancel, posture import/dedup/plan, access, XSS, 390px — PASS')
         finally:
             server.shutdown()
             thread.join()

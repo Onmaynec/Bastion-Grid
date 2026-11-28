@@ -1,5 +1,8 @@
 """Real PostgreSQL integration suite (required by the dedicated CI job)."""
 import hashlib
+import http.client
+import json
+import threading
 import os
 import sqlite3
 import subprocess
@@ -95,6 +98,7 @@ class PostgresTests(unittest.TestCase):
                                                 'asset_ids':[asset['id']]})
         event = {'event_id':'event-1','source_id':'s1','asset_id':asset['id'],'event_time':'2026-11-14T07:00:00Z',
                  'schema_version':1,'attributes':{'event_type':'authentication','outcome':'failure'}}
+        store.telemetry.set_quotas(p,{'max_events_per_minute':1000,'max_bytes_per_day':1048576,'max_pending':500},1)
         store.ingest(collector,{'events':[event]})
         store.process()
         alert = store.list(p,'alerts')[0]
@@ -155,6 +159,7 @@ class PostgresTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn[0]) as db:
             for table in (*TABLES,'tenant_counters','outbox'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM bastion.{table} WHERE tenant=%s',('beta',)).fetchone(),table)
+                self.assertTrue(all(row[0]=='alpha' for row in db.execute(f'SELECT DISTINCT tenant FROM bastion.{table}')),table)
                 flags = db.execute("SELECT relrowsecurity,relforcerowsecurity FROM pg_class c JOIN pg_namespace n "
                                    "ON n.oid=c.relnamespace WHERE n.nspname='bastion' AND c.relname=%s",(table,)).fetchone()
                 self.assertEqual(flags,(True,True),table)
@@ -212,6 +217,43 @@ class PostgresTests(unittest.TestCase):
             self.assertTrue(verify(target.export(p))['valid'])
             with target.connect() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],len(target.export(p)['audit']))
+
+    def test_05_http_postgres_profile(self):
+        from bastion.server import Server
+        store=self.store()
+        token=store.identity('alpha','http-operator','admin')
+        other=self.store(1).identity('beta','http-operator','admin')
+        with Server(('127.0.0.1',0),store) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            def request(path,method='GET',body=None,headers=None):
+                conn=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=8)
+                try:
+                    conn.request(method,path,json.dumps(body) if body is not None else None,
+                                 {'Content-Type':'application/json'} | (headers or {}))
+                    response=conn.getresponse()
+                    return response.status,dict(response.getheaders()),json.loads(response.read())
+                finally:
+                    conn.close()
+            try:
+                self.assertEqual(request('/healthz')[2]['storage'],'postgresql')
+                self.assertEqual(request('/api/v1/assets',headers={'Authorization':'Bearer '+other})[0],401)
+                status,headers,result=request('/api/v1/session','POST',{'token':token})
+                self.assertEqual(status,200)
+                cookie={'Cookie':headers['Set-Cookie'].split(';')[0],'X-CSRF-Token':result['csrf']}
+                for resource in ['assets','rules','alerts','cases','responses','evidence','audit','identities',
+                                 'sessions','telemetry/sources','posture/findings']:
+                    code,_,payload=request('/api/v1/'+resource+'?limit=1',headers=cookie)
+                    self.assertEqual(code,200,resource)
+                    self.assertIn('next_cursor',payload)
+                    self.assertLessEqual(len(payload['items']),1)
+                self.assertEqual(request('/api/v1/telemetry/health',headers=cookie)[2]['profile'],'local-postgresql')
+                self.assertEqual(request('/api/v1/assets','POST',{'hostname':'pg-http','os':'Linux'},cookie)[0],200)
+                self.assertEqual(request('/api/v1/logout','POST',{},cookie)[0],200)
+                self.assertEqual(request('/api/v1/assets',headers=cookie)[0],401)
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 if __name__ == '__main__':
