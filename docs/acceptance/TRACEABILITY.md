@@ -1,4 +1,4 @@
-# Матрица реализации 0.10.0
+# Матрица реализации 0.11.0
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -41,18 +41,18 @@
 | AST-011 | not_implemented |  |
 | AST-012 | not_implemented |  |
 | WIN-001 | not_implemented |  |
-| WIN-002 | not_implemented |  |
+| WIN-002 | partial_lab | test_mtls_collector_spool |
 | WIN-003 | not_implemented |  |
 | WIN-004 | not_implemented |  |
 | WIN-005 | not_implemented |  |
 | WIN-006 | not_implemented |  |
-| WIN-007 | partial_lab | test_collector_queue_cap_preserves_oldest, test_collector_restart_preserves_event_ids |
+| WIN-007 | partial_lab | test_collector_queue_cap_preserves_oldest, test_collector_restart_preserves_event_ids, test_encrypted_spool_restart_and_ack, test_encrypted_wrong_key_and_tamper_fail_closed, test_spool_migration_preserves_sequence_event_and_retry |
 | WIN-008 | not_implemented |  |
-| WIN-009 | not_implemented |  |
+| WIN-009 | partial_lab | test_signed_update_activate_rollback_preserves_spool, test_update_rejects_tampered_archive_and_signature, test_update_rejects_active_spool_and_modified_release, test_update_launch_verifies_signed_active_version |
 | WIN-010 | not_implemented |  |
-| WIN-011 | partial_lab | test_collector_cli_sample_and_status |
+| WIN-011 | partial_lab | test_collector_cli_sample_and_status, test_collector_runtime_stop_and_recovery |
 | WIN-012 | not_implemented |  |
-| WIN-013 | not_implemented |  |
+| WIN-013 | partial_lab | test_spool_process_lock_released_after_crash, test_collector_runtime_stop_and_recovery |
 | LNX-001 | not_implemented |  |
 | LNX-002 | not_implemented |  |
 | LNX-003 | not_implemented |  |
@@ -60,8 +60,8 @@
 | LNX-005 | not_implemented |  |
 | LNX-006 | not_implemented |  |
 | LNX-007 | not_implemented |  |
-| LNX-008 | partial_lab | test_collector_byte_cap, test_collector_lost_ack_replays_identical_event |
-| LNX-009 | not_implemented |  |
+| LNX-008 | partial_lab | test_collector_byte_cap, test_collector_lost_ack_replays_identical_event, test_encrypted_spool_restart_and_ack, test_encrypted_wrong_key_and_tamper_fail_closed, test_spool_migration_preserves_sequence_event_and_retry |
+| LNX-009 | partial_lab | test_signed_update_activate_rollback_preserves_spool, test_update_rejects_tampered_archive_and_signature, test_update_rejects_active_spool_and_modified_release, test_update_launch_verifies_signed_active_version |
 | LNX-010 | not_implemented |  |
 | LNX-011 | not_implemented |  |
 | LNX-012 | not_implemented |  |
@@ -193,7 +193,7 @@
 | OPS-006 | not_implemented |  |
 | OPS-007 | not_implemented |  |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails, test_outbox_atomic_and_backfill |
+| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails, test_outbox_atomic_and_backfill, test_spool_migration_preserves_sequence_event_and_retry, test_spool_migration_failure_preserves_original |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
 | OPS-012 | not_implemented |  |

@@ -60,6 +60,16 @@ PARTIAL['TEN-002'].extend(['test_outbox_concurrent_workers_and_tenant_binding','
 PARTIAL['OPS-009'].append('test_outbox_atomic_and_backfill')
 PARTIAL['INT-001'].append('test_gateway_contract')
 
+# v0.11.0: local mechanisms only, not OS packaging/signing or formal acceptance.
+PARTIAL['WIN-007'].extend(['test_encrypted_spool_restart_and_ack','test_encrypted_wrong_key_and_tamper_fail_closed','test_spool_migration_preserves_sequence_event_and_retry'])
+PARTIAL['LNX-008'].extend(PARTIAL['WIN-007'][-3:])
+PARTIAL['WIN-011'].append('test_collector_runtime_stop_and_recovery')
+PARTIAL['WIN-013']=['test_spool_process_lock_released_after_crash','test_collector_runtime_stop_and_recovery']
+PARTIAL['WIN-009']=['test_signed_update_activate_rollback_preserves_spool','test_update_rejects_tampered_archive_and_signature','test_update_rejects_active_spool_and_modified_release','test_update_launch_verifies_signed_active_version']
+PARTIAL['LNX-009']=list(PARTIAL['WIN-009'])
+PARTIAL['WIN-002']=['test_mtls_collector_spool']
+PARTIAL['OPS-009'].extend(['test_spool_migration_preserves_sequence_event_and_retry','test_spool_migration_failure_preserves_original'])
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]

@@ -10,6 +10,7 @@ from bastion.core import Store, Problem
 from bastion.gateway import Gateway, server_context
 from bastion.gateway_access import Enrollment
 from bastion.collector import Collector, config_file, enroll
+from bastion.collector_spool import private_key_file
 try:
     from tools.gateway_fixture import Certificates
 except ImportError:
@@ -143,13 +144,16 @@ class GatewayTests(unittest.TestCase):
 
     def test_mtls_collector_spool(self):
         code=self.issue()
+        key=self.directory/'spool-key.txt';private_key_file(key)
         config={'url':f'https://127.0.0.1:{self.server.server_port}','source_id':'s1','asset_id':self.asset['id'],
-                'spool':str(self.directory/'spool.sqlite3')} | {k:self.certs.client[k] for k in ('certificate','key','ca')}
+                'spool':str(self.directory/'spool.sqlite3'),'spool_key_file':str(key)} | {k:self.certs.client[k] for k in ('certificate','key','ca')}
         path=self.directory/'config.json';path.write_text(json.dumps(config),encoding='utf-8')
         secret=self.directory/'code.txt';secret.write_text(code,encoding='utf-8')
         self.assertTrue(enroll(config_file(path),secret)['enrolled'])
         collector=Collector(config_file(path))
+        self.assertTrue(collector.status()['encrypted'])
         self.assertTrue(collector.sample())
+        self.assertNotIn(b'endpoint_heartbeat', (self.directory/'spool.sqlite3').read_bytes())
         self.assertEqual(collector.flush(),1)
         self.assertEqual(collector.status()['queued'],0)
         self.assertTrue(collector.sample())

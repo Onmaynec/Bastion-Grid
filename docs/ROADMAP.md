@@ -21,11 +21,11 @@
 | 0.9.0 Enterprise Identity | OIDC Code+PKCE, MFA/reauth, сессии и mapping, подписанные политики (lab) | HTTPS IdP fixture, отрицательные проверки, PostgreSQL RLS и Chromium |
 | 0.10.0 Telemetry Gateway & Outbox | Доставка outbox, enrollment, mTLS, схема событий и отдельный ingestion gateway | mTLS QA, local journal dedup, retry, poison и broker fault tests; внешняя шина не реализована, действия на узлах отключены |
 | 0.11.0 Endpoint Collector Reliability | Службы Windows/Linux, управляемый жизненный цикл, зашифрованный spool, локальная диагностика и безопасное обновление | Обновление без потери очереди, recovery, тесты ОС; удалённое выполнение не включать |
-| Posture completion | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
+| 0.12.0 Posture & SBOM Integration | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
 | OMEGA P4–P8 | Graph/hunting, NDR, cloud/Kubernetes/identity, OT/email/TI, SOAR, UEBA/ML | Изолированные модули, replay, safety и privacy gates |
 | OMEGA P9–P10 | Region federation, fencing, KMS grants, supply chain, compliance | DR game days, residency, signed provenance |
 | OMEGA P11 | Полная эксплуатационная приёмка | Все AT/E2E, независимая проверка, документация и передача |
 
 Числа 12k EPS R1, 85k steady EPS и 300k surge EPS R2 остаются целевыми показателями, а не результатами этой версии. Нельзя закрывать performance-пункты по unit-тестам SQLite. Нельзя закрывать WIN/MAC signing по сборке исходников без сертификатов, entitlement и проверки на соответствующих ОС.
 
-Ближайший инженерный этап: Endpoint Collector Reliability (0.11.0). Промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL остаются блокерами production. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.
+Ближайший инженерный этап: Posture & SBOM Integration (0.12.0): локальный импорт SPDX/CycloneDX, CMDB mapping, CVE feed fixture, reconciliation и доказательство исправления. Промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL остаются блокерами production. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.

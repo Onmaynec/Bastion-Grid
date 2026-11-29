@@ -1,5 +1,5 @@
 {
-  "release": "0.10.0",
+  "release": "0.11.0",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -281,8 +281,10 @@
     },
     {
       "id": "WIN-002",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_mtls_collector_spool"
+      ],
       "accepted": false
     },
     {
@@ -314,7 +316,10 @@
       "status": "partial_lab",
       "tests": [
         "test_collector_queue_cap_preserves_oldest",
-        "test_collector_restart_preserves_event_ids"
+        "test_collector_restart_preserves_event_ids",
+        "test_encrypted_spool_restart_and_ack",
+        "test_encrypted_wrong_key_and_tamper_fail_closed",
+        "test_spool_migration_preserves_sequence_event_and_retry"
       ],
       "accepted": false
     },
@@ -326,8 +331,13 @@
     },
     {
       "id": "WIN-009",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_signed_update_activate_rollback_preserves_spool",
+        "test_update_rejects_tampered_archive_and_signature",
+        "test_update_rejects_active_spool_and_modified_release",
+        "test_update_launch_verifies_signed_active_version"
+      ],
       "accepted": false
     },
     {
@@ -340,7 +350,8 @@
       "id": "WIN-011",
       "status": "partial_lab",
       "tests": [
-        "test_collector_cli_sample_and_status"
+        "test_collector_cli_sample_and_status",
+        "test_collector_runtime_stop_and_recovery"
       ],
       "accepted": false
     },
@@ -352,8 +363,11 @@
     },
     {
       "id": "WIN-013",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_spool_process_lock_released_after_crash",
+        "test_collector_runtime_stop_and_recovery"
+      ],
       "accepted": false
     },
     {
@@ -403,14 +417,22 @@
       "status": "partial_lab",
       "tests": [
         "test_collector_byte_cap",
-        "test_collector_lost_ack_replays_identical_event"
+        "test_collector_lost_ack_replays_identical_event",
+        "test_encrypted_spool_restart_and_ack",
+        "test_encrypted_wrong_key_and_tamper_fail_closed",
+        "test_spool_migration_preserves_sequence_event_and_retry"
       ],
       "accepted": false
     },
     {
       "id": "LNX-009",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_signed_update_activate_rollback_preserves_spool",
+        "test_update_rejects_tampered_archive_and_signature",
+        "test_update_rejects_active_spool_and_modified_release",
+        "test_update_launch_verifies_signed_active_version"
+      ],
       "accepted": false
     },
     {
@@ -1305,7 +1327,9 @@
         "test_future_schema_fails_closed",
         "test_v2_to_v3_preserves_live_sessions_and_event_state",
         "test_migration_aborts_if_snapshot_fails",
-        "test_outbox_atomic_and_backfill"
+        "test_outbox_atomic_and_backfill",
+        "test_spool_migration_preserves_sequence_event_and_retry",
+        "test_spool_migration_failure_preserves_original"
       ],
       "accepted": false
     },

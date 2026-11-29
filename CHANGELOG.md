@@ -1,5 +1,13 @@
 # История изменений
 
+## 0.11.0 — Endpoint Collector Reliability
+
+- AES-256-GCM для payload, привязка шифротекста к очереди и sequence, отдельный ключ, fail-closed и проверяемая атомарная миграция schema 1 → 2.
+- Локальный process lock, cooperative stop, диагностика, native Windows SCM/systemd, ограниченные привилегии и bounded restart.
+- Ed25519 manifest, SHA-256 inventory, проверка архива и активного выпуска, offline stage/activate/rollback без перезаписи spool.
+- QA: повреждение ключа/БД, восстановление после crash, потеря связи и replay, безопасный update/rollback, mTLS с шифрованной очередью.
+- Серверная схема не меняется; execution выключен, сбор — синтетический heartbeat, не production EDR.
+
 ## 0.10.0 — Telemetry Gateway & Outbox
 
 - mTLS HTTPS gateway, одноразовое подключение по закреплённому сертификату, отзыв/ротация, защита от bearer fallback.

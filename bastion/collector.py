@@ -9,6 +9,7 @@ import platform
 import sqlite3
 import ssl
 import time
+import sys
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -16,6 +17,10 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 from . import __version__
 from .core import canonical, utc
+from .collector_spool import SpoolCipher, SpoolError, binding, decode_event, process_lock, private_key_file, migrate_spool
+
+
+SUPPORTED_SPOOL_SCHEMAS = (1, 2)
 
 
 class CollectorError(ValueError):
@@ -27,9 +32,9 @@ def config_file(path):
     common = {'url', 'source_id', 'asset_id', 'spool'}
     lab = common | {'token_file'}
     mtls = common | {'certificate', 'key', 'ca'}
-    if not isinstance(value, dict) or set(value) not in (lab, mtls):
+    if not isinstance(value, dict) or set(value)-{'spool_key_file'} not in (lab, mtls):
         raise CollectorError('Конфигурация: url, source_id, asset_id, spool; token_file либо certificate/key/ca')
-    tls = set(value) == mtls
+    tls = set(value)-{'spool_key_file'} == mtls
     if any(not isinstance(v, str) or not v.strip() for v in value.values()):
         raise CollectorError('Поля конфигурации должны быть непустыми строками')
     parsed = urlsplit(value['url'])
@@ -44,8 +49,21 @@ def config_file(path):
     for name in ('source_id', 'asset_id'):
         if value[name] != value[name].strip() or len(value[name]) > 200:
             raise CollectorError('Некорректный идентификатор источника или актива')
-    for name in (('certificate','key','ca','spool') if tls else ('token_file','spool')):
+    file_fields = ('certificate','key','ca','spool') if tls else ('token_file','spool')
+    if 'spool_key_file' in value:
+        file_fields += ('spool_key_file',)
+    for name in file_fields:
         value[name] = str((Path(path).resolve().parent / value[name]).resolve())
+    reserved={os.path.normcase(str(Path(value['spool']+suffix).resolve()))
+              for suffix in ('.lock','.runtime.json','-journal','-wal','-shm')}
+    if reserved.intersection(os.path.normcase(value[k]) for k in file_fields):
+        raise CollectorError('Путь credentials пересекается со служебными файлами spool')
+    if len({os.path.normcase(value[k]) for k in file_fields})!=len(file_fields):
+        raise CollectorError('Spool, credentials и spool key должны быть отдельными файлами')
+    for name in file_fields:
+        if Path(value[name]).exists() and any(Path(value[other]).exists() and os.path.samefile(value[name],value[other])
+                                            for other in file_fields if other!=name):
+            raise CollectorError('Файлы конфигурации указывают на один объект')
     return value
 
 
@@ -81,18 +99,18 @@ def enroll(config, code_file):
 
 def transport(config, event):
     # Read on every attempt: rotation replaces credential files, never event IDs.
-    headers = {'Content-Type':'application/json'}
-    if 'certificate' in config:
-        opener = tls_opener(config)
-    else:
-        token = Path(config['token_file']).read_text(encoding='utf-8').strip()
-        if not token or len(token) > 4096 or any(c.isspace() for c in token):
-            raise CollectorError('Некорректный файл ключа collector')
-        headers['Authorization'] = 'Bearer '+token
-        opener = build_opener(ProxyHandler({}), NoRedirect())
-    request = Request(config['url']+'/api/v1/events/ingest',
-                      data=canonical({'events': [event]}).encode(), method='POST', headers=headers)
     try:
+        headers = {'Content-Type':'application/json'}
+        if 'certificate' in config:
+            opener = tls_opener(config)
+        else:
+            token = Path(config['token_file']).read_text(encoding='utf-8').strip()
+            if not token or len(token) > 4096 or any(c.isspace() for c in token):
+                raise CollectorError('Некорректный файл ключа collector')
+            headers['Authorization'] = 'Bearer '+token
+            opener = build_opener(ProxyHandler({}), NoRedirect())
+        request = Request(config['url']+'/api/v1/events/ingest',
+                          data=canonical({'events': [event]}).encode(), method='POST', headers=headers)
         with opener.open(request, timeout=10) as response:
             raw = response.read(65537)
             if len(raw) > 65536:
@@ -105,8 +123,8 @@ def transport(config, event):
     except HTTPError as e:
         retry = e.headers.get('Retry-After', '')
         e.close()
-        return e.code, {}, int(retry) if retry.isdigit() else None
-    except (URLError, TimeoutError, OSError):
+        return e.code, {}, int(retry) if retry.isascii() and retry.isdigit() and len(retry)<=10 else None
+    except (URLError, TimeoutError, OSError, ValueError):
         return 503, {}, None
 
 
@@ -119,17 +137,32 @@ class Collector:
         self.config, self.max_events, self.max_bytes = config, max_events, max_bytes
         self.path = Path(config['spool'])
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        binding = hashlib.sha256(canonical({k: config[k] for k in ('url', 'source_id', 'asset_id')}).encode()).hexdigest()
+        owner=binding(config)
+        self.cipher=SpoolCipher(config['spool_key_file'],owner) if config.get('spool_key_file') else None
+        self.schema=2 if self.cipher else 1
         with self.db() as db:
+            tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if tables and not {'metadata','queue','counters'} <= tables:
+                raise CollectorError('Это не база collector spool')
             db.execute('CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
             old = db.execute("SELECT value FROM metadata WHERE key='binding'").fetchone()
-            if old and old[0] != binding:
+            if old and old[0] != owner:
                 raise CollectorError('Очередь принадлежит другому endpoint/source/asset; используйте другой spool')
             schema = db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()
-            if schema and schema[0] != '1':
-                raise CollectorError('Неизвестная версия очереди')
-            db.execute("INSERT OR IGNORE INTO metadata VALUES('binding',?)", (binding,))
-            db.execute("INSERT OR IGNORE INTO metadata VALUES('schema','1')")
+            if tables and (not old or not schema):
+                raise CollectorError('Отсутствуют metadata spool')
+            if schema and schema[0] != str(self.schema):
+                raise CollectorError('Несовместимая схема очереди или конфигурация ключа; требуется явная миграция')
+            db.execute("INSERT OR IGNORE INTO metadata VALUES('binding',?)", (owner,))
+            db.execute("INSERT OR IGNORE INTO metadata VALUES('schema',?)",(str(self.schema),))
+            if self.cipher:
+                check=db.execute("SELECT value FROM metadata WHERE key='key_check'").fetchone()
+                if schema:
+                    if not check:
+                        raise CollectorError('Отсутствует контрольная запись spool key')
+                    self.cipher.verify_check(check[0])
+                else:
+                    db.execute("INSERT INTO metadata VALUES('key_check',?)",(self.cipher.key_check(),))
             db.execute('CREATE TABLE IF NOT EXISTS queue(seq INTEGER PRIMARY KEY AUTOINCREMENT, '
                        'body TEXT NOT NULL, size INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, '
                        'next_attempt REAL NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, code INTEGER)')
@@ -171,7 +204,12 @@ class Collector:
             if usage[0] >= self.max_events or usage[1]+size > self.max_bytes:
                 self.count(db, 'dropped')
                 return False
-            db.execute('INSERT INTO queue(body,size) VALUES(?,?)', (body, size))
+            if self.cipher:
+                cur=db.execute('INSERT INTO queue(body,size) VALUES(?,?)',(b'',size))
+                db.execute('UPDATE queue SET body=? WHERE seq=?',
+                           (self.cipher.seal(body.encode('utf-8'),cur.lastrowid),cur.lastrowid))
+            else:
+                db.execute('INSERT INTO queue(body,size) VALUES(?,?)', (body, size))
             self.count(db, 'sampled')
         return True
 
@@ -182,7 +220,17 @@ class Collector:
             head = db.execute('SELECT attempts,code,blocked FROM queue ORDER BY seq LIMIT 1').fetchone()
             return dict(row) | {'head': dict(head) if head else None, 'counters': {r['name']: r['value'] for r in db.execute('SELECT * FROM counters')},
                                 'max_events': self.max_events, 'max_bytes': self.max_bytes,
-                                'profile': 'local-lab', 'encrypted': False}
+                                'profile': 'local-lab', 'encrypted': bool(self.cipher), 'spool_schema': self.schema}
+
+    def verify_spool(self):
+        with self.db() as db:
+            if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                raise SpoolError('SQLite integrity check failed')
+            verified=0
+            for row in db.execute('SELECT seq,body,size FROM queue ORDER BY seq'):
+                decode_event(row['body'],row['size'],row['seq'],self.config,self.cipher)
+                verified+=1
+            return {'verified':verified,'encrypted':bool(self.cipher),'spool_schema':self.schema}
 
     def retry_blocked(self):
         with self.db() as db:
@@ -191,18 +239,20 @@ class Collector:
                 self.count(db, 'manual_retries')
             return n
 
-    def flush(self, limit=100, send=transport):
+    def flush(self, limit=100, send=transport, stop=None):
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise CollectorError('limit: 1–1000')
         delivered = 0
         for _ in range(limit):
+            if stop is not None and stop.is_set():
+                break
             # One local writer owns the send/ack decision, including concurrent CLI instances.
             # Network timeout is bounded; a crash after remote commit keeps the original event ID.
             with self.db() as db:
                 row = db.execute('SELECT * FROM queue ORDER BY seq LIMIT 1').fetchone()
                 if not row or row['blocked'] or row['next_attempt'] > time.time():
                     break
-                status, body, retry = send(self.config, json.loads(row['body']))
+                status, body, retry = send(self.config, decode_event(row['body'],row['size'],row['seq'],self.config,self.cipher))
                 accepted, duplicates = (body.get('accepted'), body.get('duplicates')) if isinstance(body, dict) else (None, None)
                 valid_ack = (status == 200 and isinstance(body, dict) and body.get('durable') is True
                              and isinstance(accepted, list) and isinstance(duplicates, list)
@@ -225,11 +275,12 @@ class Collector:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='BASTION GRID: явный локальный collector, без установки службы')
+    parser = argparse.ArgumentParser(description='BASTION GRID: локальный collector')
     parser.add_argument('--config', required=True)
     parser.add_argument('--max-events', type=int, default=1000)
     parser.add_argument('--max-bytes', type=int, default=4194304)
-    parser.add_argument('command', choices=['sample', 'flush', 'status', 'run', 'retry-blocked','enroll'])
+    parser.add_argument('command', choices=['sample','flush','status','run','retry-blocked','enroll',
+                                           'keygen','migrate-spool','verify-spool','doctor'])
     parser.add_argument('--interval', type=int, default=60)
     parser.add_argument('--code-file', help='Одноразовый enrollment code в отдельном файле')
     args = parser.parse_args()
@@ -243,32 +294,47 @@ def main():
                 raise CollectorError('Укажите --code-file')
             print(json.dumps(enroll(config,args.code_file),ensure_ascii=False))
             return 0
-        collector = Collector(config, args.max_events, args.max_bytes)
+        if args.command == 'doctor':
+            from .collector_runtime import doctor
+            result=doctor(config)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0 if result['ok'] else 1
         if args.command == 'run':
-            print('Collector local-lab запущен; Ctrl+C останавливает процесс. Очередь НЕ зашифрована.', flush=True)
-            while True:
-                collector.sample()
-                collector.flush()
-                print(json.dumps(collector.status(), ensure_ascii=False), flush=True)
-                time.sleep(args.interval)
-        elif args.command == 'sample':
-            if not collector.sample():
-                print('Очередь заполнена; новое наблюдение не сохранено.')
-                return 2
-        elif args.command == 'flush':
-            collector.flush()
-        elif args.command == 'retry-blocked':
-            collector.retry_blocked()
-        print(json.dumps(collector.status(), ensure_ascii=False, indent=2))
+            from .collector_runtime import foreground
+            return foreground(config,args.interval,args.max_events,args.max_bytes)
+        with process_lock(config['spool']):
+            if args.command == 'keygen':
+                if not config.get('spool_key_file'):
+                    raise CollectorError('Настройте spool_key_file')
+                private_key_file(config['spool_key_file'])
+                result={'key_created':True}
+            elif args.command == 'migrate-spool':
+                result=migrate_spool(config)
+            else:
+                collector=Collector(config,args.max_events,args.max_bytes)
+                if args.command=='verify-spool':
+                    result=collector.verify_spool()
+                else:
+                    if args.command == 'sample' and not collector.sample():
+                        print('Очередь заполнена; новое наблюдение не сохранено.')
+                        return 2
+                    if args.command=='flush':
+                        collector.flush()
+                    elif args.command=='retry-blocked':
+                        collector.retry_blocked()
+                    result=collector.status()
+            print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0
     except KeyboardInterrupt:
         print('Collector остановлен; очередь сохранена.')
         return 0
-    except (CollectorError, OSError, sqlite3.Error, ValueError):
-        # Do not print token file contents, network response bodies or sensitive filesystem paths.
-        print('Ошибка collector: проверьте конфигурацию, файл ключа и доступ к очереди.')
+    except (ValueError,OSError,sqlite3.Error):
+        print('Ошибка collector: проверьте конфигурацию, ключ, блокировку и целостность очереди.')
         return 1
 
 
 if __name__ == '__main__':
+    for stream in (sys.stdout,sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding='utf-8',errors='backslashreplace')
     raise SystemExit(main())
