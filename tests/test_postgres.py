@@ -31,7 +31,7 @@ class PostgresTests(unittest.TestCase):
         cls.admin = conninfo_to_dict(ADMIN_DSN)
         cls.suffix = uuid.uuid4().hex[:12]
         cls.database = 'bg_test_'+cls.suffix
-        cls.roles = ['bg_a_'+cls.suffix, 'bg_b_'+cls.suffix]
+        cls.roles = ['bg_a_'+cls.suffix, 'bg_b_'+cls.suffix, 'bg_u_'+cls.suffix]
         cls.password = uuid.uuid4().hex
         with psycopg.connect(ADMIN_DSN, autocommit=True) as db:
             db.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(cls.database)))
@@ -54,8 +54,18 @@ class PostgresTests(unittest.TestCase):
             db.execute("INSERT INTO bastion.sessions(token_hash,identity_hash,csrf,expires,id,tenant) "
                        "VALUES('upgrade-cookie','upgrade-hash','upgrade-csrf',%s,'upgrade-session','upgrade-check')",
                        (time.time()+3600,))
+        with patch('bastion.pg_admin.migration_files',return_value={1:files[1],2:files[2]}):
+            self_v2=migrate(cls.db_admin)
+        bind(cls.db_admin,'upgrade-check',cls.roles[2])
+        with psycopg.connect(cls.dsn[2]) as db:
+            db.execute("INSERT INTO bastion.events(tenant,source_id,event_id,event_time,body,digest) "
+                       "VALUES('upgrade-check','legacy-source','legacy-event','2026-11-28T00:00:00Z','{}','legacy-digest')")
+            db.execute("INSERT INTO bastion.audit(tenant,body,prev_hash,hash) "
+                       "VALUES('upgrade-check','{"+'"action":"legacy"'+ "}','old-prev','old-hash')")
         cls.migrations=migrate(cls.db_admin)
-        assert cls.migrations[1]==self_v1[1]
+        assert cls.migrations[1]==self_v1[1] and cls.migrations[2]==self_v2[2]
+        cls.broker_dir=tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.broker_dir.cleanup)
         bind(cls.db_admin,'alpha',cls.roles[0])
         bind(cls.db_admin,'beta',cls.roles[1])
 
@@ -82,6 +92,9 @@ class PostgresTests(unittest.TestCase):
                                        "WHERE tenant='upgrade-check'").fetchone(),('old-operator','lab',None,None))
             self.assertEqual(db.execute("SELECT token_hash,auth_method,acr,policy_digest FROM bastion.sessions "
                                        "WHERE tenant='upgrade-check'").fetchone(),('upgrade-cookie','lab',None,None))
+            self.assertEqual(db.execute("SELECT stream,state,COUNT(*) FROM bastion.delivery_queue "
+                                       "WHERE tenant='upgrade-check' GROUP BY stream,state ORDER BY stream").fetchall(),
+                             [('audit','pending',1),('event','pending',1)])
 
     def test_01_migrations_and_role_rejection(self):
         from bastion.pg_admin import migrate, bind
@@ -135,15 +148,21 @@ class PostgresTests(unittest.TestCase):
 
     def test_02_import_and_workflow(self):
         from bastion.pg_import import import_tenant, TABLES
+        from bastion.outbox import Dispatcher, JournalBroker
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'db.sqlite3'
             source = Store(path)
             creds,p,collector,asset,event = self.seed(source,'alpha')
             other_creds,*_ = self.seed(source,'beta')
+            broker=JournalBroker(Path(self.broker_dir.name)/'alpha.sqlite','alpha')
+            self.assertGreater(Dispatcher(source,'alpha',broker).run()['delivered'],0)
+            before_delivery=Dispatcher(source,'alpha').status()
             expected = source.export(p)
             target = self.store()
             report = import_tenant(path,target)
             self.assertTrue(report['verified'])
+            self.assertEqual(Dispatcher(target,'alpha').status(),before_delivery)
+            self.assertEqual(Dispatcher(target,'alpha',broker).run()['delivered'],0)
             self.assertEqual(set(report['tables']),set(TABLES))
             self.assertEqual(report['checkpoint'],expected['checkpoint'])
             self.assertEqual(target.export(target.authenticate(creds['operator'])),expected)
@@ -238,6 +257,8 @@ class PostgresTests(unittest.TestCase):
             self.assertTrue(verify(target.export(p))['valid'])
             with target.connect() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],len(target.export(p)['audit']))
+            from bastion.outbox import Dispatcher
+            self.assertEqual(Dispatcher(target,tenant).status(),Dispatcher(original,tenant).status())
 
     def test_05_http_postgres_profile(self):
         from bastion.server import Server
@@ -327,6 +348,56 @@ class PostgresTests(unittest.TestCase):
                         thread.join()
             finally:
                 provider.close()
+
+
+
+    def test_07_pg_gateway_and_delivery(self):
+        from bastion.gateway import Gateway,server_context
+        from bastion.outbox import Dispatcher,JournalBroker
+        from tools.gateway_fixture import Certificates
+        store=self.store()
+        p={'tenant':'alpha','role':'admin','subject':'gateway-qa'}
+        token=store.identity('alpha','gateway-collector','collector')
+        collector=store.authenticate(token)
+        asset=store.create_asset(p,{'hostname':'mtls-host','os':'Linux'})
+        store.telemetry.create_source(p,{'name':'mTLS','source_id':'gateway-s1','collector_id':collector['id'],
+                                          'asset_ids':[asset['id']]})
+        with tempfile.TemporaryDirectory() as directory:
+            certs=Certificates(directory)
+            with Gateway(('127.0.0.1',0),store,'alpha',server_context(**{
+                k:certs.server[k] for k in ('certificate','key','ca')})) as server:
+                thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+                def call(path,body):
+                    conn=http.client.HTTPSConnection('127.0.0.1',server.server_port,
+                                                    context=certs.client_context(certs.client),timeout=10)
+                    try:
+                        conn.request('POST',path,json.dumps(body),{'Content-Type':'application/json'})
+                        response=conn.getresponse()
+                        return response.status,json.loads(response.read())
+                    finally:
+                        conn.close()
+                try:
+                    code=server.enrollment.issue(collector['id'],certs.client['fingerprint'])
+                    self.assertEqual(call('/api/v1/gateway/enroll',{'code':code})[0],200)
+                    event={'source_id':'gateway-s1','event_id':'mtls-e1','asset_id':asset['id'],
+                           'schema_version':2,'event_time':'2026-11-28T00:00:00Z',
+                           'attributes':{'event_type':'heartbeat'}}
+                    status,ack=call('/api/v1/events/ingest',{'events':[event]})
+                    self.assertEqual(status,200)
+                    self.assertEqual(call('/api/v1/events/ingest',{'events':[event]})[1]['duplicates'],ack['accepted'])
+                    with self.assertRaises(Problem):
+                        store.authenticate(token)
+                    broker=JournalBroker(Path(self.broker_dir.name)/'alpha.sqlite','alpha')
+                    dispatcher=Dispatcher(store,'alpha',broker)
+                    self.assertGreater(dispatcher.run(1000)['delivered'],0)
+                    self.assertEqual(broker.count(),sum(c['done'] for c in dispatcher.status()['counts'].values()))
+                    with self.store(1).connect() as db:
+                        self.assertFalse(db.execute("SELECT 1 FROM gateway_collectors WHERE tenant='alpha'").fetchone())
+                        self.assertFalse(db.execute("SELECT 1 FROM delivery_queue WHERE tenant='alpha'").fetchone())
+                    server.enrollment.revoke(collector['id'])
+                    self.assertEqual(call('/api/v1/events/ingest',{'events':[event]})[0],401)
+                finally:
+                    server.shutdown();thread.join()
 
 
 if __name__ == '__main__':

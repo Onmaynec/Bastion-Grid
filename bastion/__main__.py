@@ -38,6 +38,28 @@ def main():
     restore.add_argument('--policy',required=True)
     restore.add_argument('--public-key',required=True)
     restore.add_argument('--reason',required=True)
+    gateway = sub.add_parser('gateway', help='Отдельный loopback HTTPS/mTLS ingestion')
+    gateway.add_argument('--tenant', required=True)
+    gateway.add_argument('--port', type=int, default=8443)
+    for flag in ('certificate','key','ca'):
+        gateway.add_argument('--'+flag, required=True)
+    enrollment = sub.add_parser('gateway-enrollment', help='Локальное управление сертификатами коллекторов')
+    enrollment.add_argument('--tenant', required=True)
+    enrollment.add_argument('operation', choices=['issue','revoke','status'])
+    enrollment.add_argument('--collector-id')
+    enrollment.add_argument('--fingerprint', help='SHA-256 DER сертификата, lowercase hex')
+    enrollment.add_argument('--code-file', help='Новый файл для одноразового кода; существующий не перезаписывается')
+    enrollment.add_argument('--ttl', type=int, default=600)
+    outbox = sub.add_parser('outbox', help='Доставка и мониторинг outbox')
+    outbox.add_argument('--tenant', required=True)
+    outbox.add_argument('operation', choices=['dispatch','status','retry'])
+    outbox.add_argument('--broker', help='Отдельный SQLite журнал брокера')
+    outbox.add_argument('--limit', type=int, default=100)
+    outbox.add_argument('--watch', action='store_true')
+    outbox.add_argument('--stream', choices=['event','audit'])
+    outbox.add_argument('--sequence', type=int)
+    outbox.add_argument('--revision', type=int)
+    outbox.add_argument('--reason')
     args = parser.parse_args()
     os.umask(0o077)
     if args.command == 'verify':
@@ -61,7 +83,7 @@ def main():
         dsn = os.environ.get('BASTION_POSTGRES_DSN')
         if not dsn or not args.bound_tenant:
             parser.error('PostgreSQL requires BASTION_POSTGRES_DSN and --bound-tenant')
-        if args.command in {'init','revoke','restore-oidc'} and args.tenant != args.bound_tenant:
+        if args.command in {'init','revoke','restore-oidc','gateway','gateway-enrollment','outbox'} and args.tenant != args.bound_tenant:
             parser.error('Tenant must match --bound-tenant')
         try:
             from .postgres import PostgresStore
@@ -117,6 +139,62 @@ def run_command(args, parser, store):
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
+    elif args.command == 'gateway':
+        from .gateway import Gateway, server_context
+        try:
+            context = server_context(args.certificate, args.key, args.ca)
+            with Gateway(('127.0.0.1', args.port), store, args.tenant, context) as server:
+                print(f'BASTION GRID mTLS Gateway • https://127.0.0.1:{server.server_port}', flush=True)
+                server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        except (OSError, ValueError, Problem):
+            parser.error('Gateway не запущен; проверьте TLS и tenant')
+    elif args.command == 'gateway-enrollment':
+        from .gateway_access import Enrollment
+        try:
+            enrollment = Enrollment(store, args.tenant)
+            if args.operation == 'issue':
+                if not all((args.collector_id, args.fingerprint, args.code_file)):
+                    parser.error('issue требует --collector-id --fingerprint --code-file')
+                # Open exclusively before issuing; never overwrite an existing file.
+                with open(args.code_file, 'x', encoding='utf-8') as output:
+                    output.write(enrollment.issue(args.collector_id, args.fingerprint, args.ttl)+'\n')
+                print('Одноразовый код сохранён; прежний bearer и сертификат отключены.')
+            elif args.operation == 'revoke':
+                enrollment.revoke(args.collector_id)
+                print('Сертификат отозван; повторная регистрация требует локального администратора.')
+            else:
+                print(json.dumps(enrollment.status(), ensure_ascii=False, indent=2))
+        except (OSError, ValueError, TypeError, Problem, sqlite3.Error):
+            parser.error('Операция enrollment не выполнена; проверьте параметры/сертификат/источник')
+    elif args.command == 'outbox':
+        from .outbox import Dispatcher, JournalBroker
+        import time
+        try:
+            if args.operation == 'dispatch':
+                if not args.broker:
+                    parser.error('dispatch требует --broker')
+                path = Path(args.broker).resolve()
+                if store.path and (path == Path(store.path).resolve() or
+                        (path.exists() and os.path.samefile(path,store.path))):
+                    parser.error('Брокер должен быть отдельным файлом')
+                dispatcher = Dispatcher(store,args.tenant,JournalBroker(path,args.tenant))
+                while True:
+                    result = dispatcher.run(args.limit)
+                    print(json.dumps(result,ensure_ascii=False),flush=True)
+                    if not args.watch:
+                        break
+                    time.sleep(1)
+            elif args.operation == 'status':
+                print(json.dumps(Dispatcher(store,args.tenant).status(),ensure_ascii=False,indent=2))
+            else:
+                Dispatcher(store,args.tenant).retry(args.stream,args.sequence,args.revision,args.reason)
+                print('Сообщение возвращено в очередь.')
+        except KeyboardInterrupt:
+            pass
+        except (OSError,ValueError,TypeError,Problem,sqlite3.Error):
+            parser.error('Outbox: проверьте параметры, состояние базы или привязку брокера')
     elif args.command == 'restore-oidc':
         try:
             from .oidc_policy import load_signed,restore_identity

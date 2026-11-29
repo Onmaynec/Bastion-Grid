@@ -1,4 +1,4 @@
-# Матрица реализации 0.9.0
+# Матрица реализации 0.10.0
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -17,7 +17,7 @@
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another |
@@ -65,20 +65,20 @@
 | LNX-010 | not_implemented |  |
 | LNX-011 | not_implemented |  |
 | LNX-012 | not_implemented |  |
-| ING-001 | not_implemented |  |
-| ING-002 | partial_lab | test_bad_event_time_and_oversize |
-| ING-003 | partial_lab | test_registered_source_binds_collector_and_assets, test_admin_cannot_spoof_registered_collector |
-| ING-004 | partial_lab | test_concurrent_dedup, test_idempotency_conflict_rolls_back_batch |
-| ING-005 | partial_lab | test_durable_ack_restart_and_dedup |
+| ING-001 | partial_lab | test_mtls_tls_and_source_scope, test_mtls_enrollment_and_durable_dedup |
+| ING-002 | partial_lab | test_bad_event_time_and_oversize, test_schema_registry_and_atomic_validation |
+| ING-003 | partial_lab | test_registered_source_binds_collector_and_assets, test_admin_cannot_spoof_registered_collector, test_mtls_enrollment_and_durable_dedup |
+| ING-004 | partial_lab | test_concurrent_dedup, test_idempotency_conflict_rolls_back_batch, test_outbox_lost_ack_and_restart |
+| ING-005 | partial_lab | test_durable_ack_restart_and_dedup, test_outbox_atomic_and_backfill, test_outbox_lost_ack_and_restart, test_outbox_process_exit_after_broker_commit |
 | ING-006 | partial_lab | test_backpressure_relieved_after_processing |
 | ING-007 | not_implemented |  |
 | ING-008 | not_implemented |  |
-| ING-009 | partial_lab | test_three_attempts_dead_letter_and_redacted_metadata, test_manual_retry_does_not_duplicate_logical_effects |
+| ING-009 | partial_lab | test_three_attempts_dead_letter_and_redacted_metadata, test_manual_retry_does_not_duplicate_logical_effects, test_outbox_failure_retry_and_dlq |
 | ING-010 | not_implemented |  |
 | ING-011 | partial_lab | test_bad_event_time_and_oversize |
 | ING-012 | not_implemented |  |
-| ING-013 | partial_lab | test_health_routes_and_error_contract |
-| ING-014 | partial_lab | test_poison_event_does_not_rollback_healthy_event |
+| ING-013 | partial_lab | test_health_routes_and_error_contract, test_outbox_http_authorization_and_redaction |
+| ING-014 | partial_lab | test_poison_event_does_not_rollback_healthy_event, test_outbox_poison_does_not_block_healthy |
 | ING-015 | partial_lab | test_search_cursor_and_filter, test_search_half_open_timezone_range, test_filtered_cursor_has_no_duplicates |
 | ING-016 | not_implemented |  |
 | ING-017 | not_implemented |  |
@@ -156,7 +156,7 @@
 | VUL-012 | partial_lab | test_posture_stale_and_invalid_transition, test_posture_terminal_decisions_require_lead |
 | VUL-013 | not_implemented |  |
 | VUL-014 | not_implemented |  |
-| INT-001 | partial_lab | test_contract_routes |
+| INT-001 | partial_lab | test_contract_routes, test_gateway_contract |
 | INT-002 | not_implemented |  |
 | INT-003 | not_implemented |  |
 | INT-004 | not_implemented |  |
@@ -193,7 +193,7 @@
 | OPS-006 | not_implemented |  |
 | OPS-007 | not_implemented |  |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails |
+| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails, test_outbox_atomic_and_backfill |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
 | OPS-012 | not_implemented |  |

@@ -27,7 +27,7 @@ jobs:
       - run: python tools/build_contract.py
       - run: python tools/build_traceability.py
       - run: python tools/release_version.py
-      - run: git diff --exit-code -- spec/openapi.json docs/acceptance
+      - run: git diff --exit-code -- spec/openapi.json spec/gateway-openapi.json docs/acceptance
   browser:
     timeout-minutes: 15
     runs-on: ubuntu-24.04

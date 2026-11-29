@@ -6,7 +6,7 @@ from pathlib import Path
 from .policy import DEFAULT_POLICY
 from .backup import snapshot
 
-CURRENT_SCHEMA = 4
+CURRENT_SCHEMA = 5
 
 
 def migrate(db):
@@ -81,6 +81,28 @@ def migrate(db):
                 "CREATE TABLE federated_policy(tenant TEXT PRIMARY KEY,issuer TEXT NOT NULL,client_id TEXT NOT NULL,"
                 "revision INTEGER NOT NULL,digest TEXT NOT NULL,expires REAL NOT NULL)",
                 "INSERT INTO schema_version VALUES(4)",
+            ]
+            for statement in statements:
+                db.execute(statement)
+            version = 4
+        if version == 4:
+            statements = [
+                "CREATE TABLE delivery_queue(tenant TEXT NOT NULL,stream TEXT NOT NULL CHECK(stream IN ('event','audit')),"
+                "seq INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','leased','retry','dead','done')),"
+                "attempts INTEGER NOT NULL DEFAULT 0,due REAL NOT NULL DEFAULT 0,lease TEXT,lease_until REAL,"
+                "error_code TEXT,receipt TEXT,revision INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(tenant,stream,seq))",
+                "CREATE INDEX delivery_due ON delivery_queue(tenant,state,due,seq)",
+                "CREATE TABLE delivery_target(tenant TEXT PRIMARY KEY,broker_id TEXT NOT NULL)",
+                "CREATE TABLE gateway_collectors(tenant TEXT NOT NULL,collector_id TEXT NOT NULL,fingerprint TEXT NOT NULL,"
+                "state TEXT NOT NULL CHECK(state IN ('pending','active','revoked')),enrollment_hash TEXT,expires REAL NOT NULL,"
+                "revision INTEGER NOT NULL,PRIMARY KEY(tenant,collector_id),UNIQUE(tenant,fingerprint))",
+                "INSERT INTO delivery_queue(tenant,stream,seq) SELECT tenant,'event',seq FROM events",
+                "INSERT INTO delivery_queue(tenant,stream,seq) SELECT tenant,'audit',seq FROM audit",
+                "CREATE TRIGGER event_delivery AFTER INSERT ON events BEGIN "
+                "INSERT INTO delivery_queue(tenant,stream,seq) VALUES(NEW.tenant,'event',NEW.seq); END",
+                "CREATE TRIGGER audit_delivery AFTER INSERT ON audit BEGIN "
+                "INSERT INTO delivery_queue(tenant,stream,seq) VALUES(NEW.tenant,'audit',NEW.seq); END",
+                "INSERT INTO schema_version VALUES(5)",
             ]
             for statement in statements:
                 db.execute(statement)

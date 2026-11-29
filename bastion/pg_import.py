@@ -25,6 +25,9 @@ TABLES = {
     'telemetry_quotas': 'tenant max_events_per_minute max_bytes_per_day max_pending version',
     'telemetry_usage': 'tenant period bucket events bytes',
     'worker_progress': 'tenant last_attempt last_success last_error_code',
+    'gateway_collectors': 'tenant collector_id fingerprint state enrollment_hash expires revision',
+    'delivery_target': 'tenant broker_id',
+    'delivery_queue': 'tenant stream seq state attempts due lease lease_until error_code receipt revision',
 }
 
 
@@ -32,7 +35,7 @@ def read_rows(db, table, tenant, sqlite_source):
     cols = TABLES[table].split()
     if sqlite_source:
         existing = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
-        if not existing and table == 'federated_policy':
+        if not existing and table in ('federated_policy','gateway_collectors','delivery_target','delivery_queue'):
             return []  # Schema 3 has no federation.
         # Only known optional columns introduced in schema 4 may be defaulted.
         defaults = {'auth_method': "'lab'", 'oidc_issuer':'NULL', 'oidc_sub':'NULL',
@@ -73,8 +76,8 @@ def import_tenant(source_path, store):
         if source.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or source.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('SQLite integrity check failed')
         source_schema = source.execute('SELECT MAX(version) FROM schema_version').fetchone()[0]
-        if source_schema not in (3, CURRENT_SCHEMA):
-            raise ValueError('Upgrade SQLite to schema 3 or 4 before importing')
+        if source_schema not in (3, 4, CURRENT_SCHEMA):
+            raise ValueError('Upgrade SQLite to schema 3, 4 or 5 before importing')
         if not source.execute('SELECT 1 FROM identities WHERE tenant=?', (tenant,)).fetchone():
             raise ValueError('Source tenant not found')
         checkpoint = validate_evidence(source, tenant)
@@ -88,8 +91,21 @@ def import_tenant(source_path, store):
                 rows = read_rows(source, table, tenant, True)
                 # Sessions acquire the tenant via the bound login's column default.
                 placeholders = ','.join('?' for _ in cols)
-                for row in rows:
-                    target.execute(f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})", row)
+                if table == 'delivery_queue':
+                    # Insert triggers already generated queue rows. Preserve delivery state
+                    # including receipts and leases; older schemas have only the backfill.
+                    if source_schema < 5:
+                        rows = read_rows(target, table, tenant, False)
+                    else:
+                        for row in rows:
+                            changed = target.execute(
+                                'UPDATE delivery_queue SET '+','.join(c+'=?' for c in cols[3:])+
+                                ' WHERE tenant=? AND stream=? AND seq=?', (*row[3:],*row[:3])).rowcount
+                            if changed != 1:
+                                raise ValueError('Missing delivery row')
+                else:
+                    for row in rows:
+                        target.execute(f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})", row)
                 expected = fingerprint(rows)
                 if fingerprint(read_rows(target, table, tenant, False)) != expected:
                     raise ValueError('Migration digest mismatch: '+table)

@@ -1,6 +1,6 @@
 # Архитектура локального контура
 
-Версия 0.9.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.10.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
@@ -82,7 +82,7 @@ CLI backup открывает существующий источник read-onl
 - Один server/worker process обслуживает один tenant под выделенной LOGIN-ролью. RLS FORCE и private role map на session_user; никаких доверенных HTTP tenant headers или изменяемых tenant GUC. Роль не владеет таблицами и не получает BYPASSRLS/CREATEROLE.
 - Нормализованы identities, sessions (tenant FK), event metadata, detections (tenant FK), source bindings, idempotency, quotas, audit, counters и outbox. Resource documents и canonical evidence JSON остаются текстовыми, чтобы сохранить байтовую семантику, хеши и совместимость.
 - Pool с ограничением числа соединений; snapshot REPEATABLE READ для чтений, advisory transaction lock по tenant для write-транзакций. Между процессами одного tenant сохраняется порядок audit/ACK/worker. Это не проверка throughput или HA.
-- AFTER INSERT audit trigger пишет outbox со ссылкой на audit seq и hash. Ретрансляции, broker, retry delivery и remote execution отсутствуют. Исторический аудит при импорте также образует исторический outbox.
+- AFTER INSERT audit trigger пишет outbox со ссылкой на audit seq и hash. С v0.10.0 delivery ledger и локальный journal broker добавлены; remote execution отсутствует. Исторический аудит при импорте также образует исторический outbox.
 - Все коллекции получают cursor pagination; findings глобально по приоритету с ограниченным heap, но просмотром всех видимых находок. Межстраничная согласованность не гарантирована при конкурентном изменении данных. Экспорт доказательств целиком использует единый snapshot.
 
 См. [runbook PostgreSQL](runbooks/POSTGRESQL.md).
@@ -94,3 +94,11 @@ CLI backup открывает существующий источник read-onl
 - Offline Ed25519 policy signature и digest, revision monotonic, expiration, неменяемый issuer/client_id и subject binding. Активация новой версии в одной write-транзакции обновляет роли/scopes, закрывает старые сеансы и пишет audit/outbox. Отозванная identity не восстанавливается автоматически. Rollback содержания — новая подписанная revision.
 - Crypto ID/access/refresh tokens IdP не сохраняются; local session — random HttpOnly SameSite cookie с хешем в БД, CSRF, idle и абсолютным TTL (до 900 сек; также ограничен ID token exp/auth_time/expiry политики). Высокорисковые операции требуют auth_time не старше 300 сек, новый вход max_age=0 + prompt=login. Lab human fallback для федеративного tenant запрещён; collector сохраняет только свой scoped bearer.
 - Это не полноценная промышленная IAM: не реализованы refresh rotation, SCIM, back-channel logout, динамическая доставка политик и публичный TLS transport. IdP обязан гарантировать, что разрешённые acr действительно означают MFA.
+
+## Telemetry Gateway & Outbox (0.10.0)
+
+- Независимый HTTPS/mTLS listener (loopback, tenant-bound), TLS CA + pinned DER fingerprint, одноразовая регистрация, явный отзыв и проверка live identity внутри write transaction. Ключ collector после grant не может обойти шлюз.
+- Registry встроенных версий 1/2, canonical lineage и атомарный batch. Admission ACK не означает broker ACK.
+- SQLite 5 и PG 003 добавляют gateway_collectors, delivery_target и delivery_queue. INSERT triggers создают delivery row вместе с audit/event, исторические записи backfilled; PG сохраняет immutable audit outbox.
+- Claim/lease → отправка вне source tx → ACK compare-and-set. Дедупликация логических сообщений в отдельном SQLite journal. Lease expiration, bounded retry, DLQ/revision; отсутствие брокера не отменяет ранее принятые события.
+- API/консоль показывают только метаданные очереди. Внешний broker, partition ordering, retention, production PKI отсутствуют. Runbook GATEWAY описывает согласованное восстановление.

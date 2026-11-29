@@ -281,6 +281,11 @@ class OIDCTests(unittest.TestCase):
         with old.tx() as db:
             db.execute('INSERT INTO sessions(token_hash,identity_hash,csrf,expires,id,created_at,last_seen) VALUES(?,?,?,?,?,?,?)',
                        ('legacy-cookie',principal['token_hash'],'csrf',time.time()+300,'legacy-session',1.,1.))
+            db.execute('DROP TRIGGER event_delivery')
+            db.execute('DROP TRIGGER audit_delivery')
+            for table in ('delivery_queue','delivery_target','gateway_collectors'):
+                db.execute('DROP TABLE '+table)
+            db.execute('DELETE FROM schema_version WHERE version=5')
             db.execute('DROP INDEX identities_oidc_subject')
             for field in ('auth_method','oidc_issuer','oidc_sub'):
                 db.execute('ALTER TABLE identities DROP COLUMN '+field)
@@ -289,7 +294,7 @@ class OIDCTests(unittest.TestCase):
             db.execute('DROP TABLE federated_policy')
             db.execute('DELETE FROM schema_version WHERE version=4')
         upgraded=Store(dbpath)
-        self.assertIn('.pre-v4-',upgraded.migration_backup)
+        self.assertIn('.pre-v5-',upgraded.migration_backup)
         self.assertEqual(upgraded.authenticate(token)['auth_method'],'lab')
         with upgraded.connect() as db:
             session=db.execute('SELECT * FROM sessions WHERE id=?',('legacy-session',)).fetchone()

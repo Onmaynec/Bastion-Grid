@@ -7,11 +7,12 @@ import os
 from pathlib import Path
 import platform
 import sqlite3
+import ssl
 import time
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler, HTTPSHandler
 
 from . import __version__
 from .core import canonical, utc
@@ -23,15 +24,18 @@ class CollectorError(ValueError):
 
 def config_file(path):
     value = json.loads(Path(path).read_text(encoding='utf-8'))
-    required = {'url', 'source_id', 'asset_id', 'token_file', 'spool'}
-    if not isinstance(value, dict) or set(value) != required:
-        raise CollectorError('Конфигурация: url, source_id, asset_id, token_file, spool')
+    common = {'url', 'source_id', 'asset_id', 'spool'}
+    lab = common | {'token_file'}
+    mtls = common | {'certificate', 'key', 'ca'}
+    if not isinstance(value, dict) or set(value) not in (lab, mtls):
+        raise CollectorError('Конфигурация: url, source_id, asset_id, spool; token_file либо certificate/key/ca')
+    tls = set(value) == mtls
     if any(not isinstance(v, str) or not v.strip() for v in value.values()):
         raise CollectorError('Поля конфигурации должны быть непустыми строками')
     parsed = urlsplit(value['url'])
-    if (parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or parsed.username or parsed.password
+    if (parsed.scheme != ('https' if tls else 'http') or parsed.hostname != '127.0.0.1' or parsed.username or parsed.password
             or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
-        raise CollectorError('Разрешён только http://127.0.0.1:port без пути и credentials')
+        raise CollectorError('Разрешён только loopback 127.0.0.1 без пути и credentials; HTTPS для mTLS')
     try:
         parsed.port
     except ValueError:
@@ -40,7 +44,7 @@ def config_file(path):
     for name in ('source_id', 'asset_id'):
         if value[name] != value[name].strip() or len(value[name]) > 200:
             raise CollectorError('Некорректный идентификатор источника или актива')
-    for name in ('token_file', 'spool'):
+    for name in (('certificate','key','ca','spool') if tls else ('token_file','spool')):
         value[name] = str((Path(path).resolve().parent / value[name]).resolve())
     return value
 
@@ -50,15 +54,44 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def tls_opener(config):
+    context=ssl.create_default_context(cafile=config['ca'])
+    context.minimum_version=ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(config['certificate'],config['key'])
+    return build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
+
+
+def enroll(config, code_file):
+    if 'certificate' not in config:
+        raise CollectorError('Enrollment требует mTLS config')
+    code = Path(code_file).read_text(encoding='utf-8').strip()
+    if not code or len(code)>128 or not code.isascii():
+        raise CollectorError('Некорректный enrollment code')
+    request = Request(config['url']+'/api/v1/gateway/enroll',data=canonical({'code':code}).encode(),
+                      method='POST',headers={'Content-Type':'application/json'})
+    try:
+        with tls_opener(config).open(request,timeout=10) as response:
+            result = json.loads(response.read(65537))
+            if response.status != 200 or result.get('enrolled') is not True:
+                raise CollectorError('Enrollment не подтверждён')
+            return result
+    except (HTTPError, URLError, OSError, ValueError, ssl.SSLError):
+        raise CollectorError('Enrollment не подтверждён') from None
+
+
 def transport(config, event):
-    # Read on every attempt: rotation replaces the token file, never event IDs or queue binding.
-    token = Path(config['token_file']).read_text(encoding='utf-8').strip()
-    if not token or len(token) > 4096 or any(c.isspace() for c in token):
-        raise CollectorError('Некорректный файл ключа collector')
+    # Read on every attempt: rotation replaces credential files, never event IDs.
+    headers = {'Content-Type':'application/json'}
+    if 'certificate' in config:
+        opener = tls_opener(config)
+    else:
+        token = Path(config['token_file']).read_text(encoding='utf-8').strip()
+        if not token or len(token) > 4096 or any(c.isspace() for c in token):
+            raise CollectorError('Некорректный файл ключа collector')
+        headers['Authorization'] = 'Bearer '+token
+        opener = build_opener(ProxyHandler({}), NoRedirect())
     request = Request(config['url']+'/api/v1/events/ingest',
-                      data=canonical({'events': [event]}).encode(), method='POST',
-                      headers={'Content-Type': 'application/json', 'Authorization': 'Bearer '+token})
-    opener = build_opener(ProxyHandler({}), NoRedirect())
+                      data=canonical({'events': [event]}).encode(), method='POST', headers=headers)
     try:
         with opener.open(request, timeout=10) as response:
             raw = response.read(65537)
@@ -196,14 +229,21 @@ def main():
     parser.add_argument('--config', required=True)
     parser.add_argument('--max-events', type=int, default=1000)
     parser.add_argument('--max-bytes', type=int, default=4194304)
-    parser.add_argument('command', choices=['sample', 'flush', 'status', 'run', 'retry-blocked'])
+    parser.add_argument('command', choices=['sample', 'flush', 'status', 'run', 'retry-blocked','enroll'])
     parser.add_argument('--interval', type=int, default=60)
+    parser.add_argument('--code-file', help='Одноразовый enrollment code в отдельном файле')
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if not 5 <= args.interval <= 3600:
             raise CollectorError('interval: 5–3600 секунд')
-        collector = Collector(config_file(args.config), args.max_events, args.max_bytes)
+        config = config_file(args.config)
+        if args.command == 'enroll':
+            if not args.code_file:
+                raise CollectorError('Укажите --code-file')
+            print(json.dumps(enroll(config,args.code_file),ensure_ascii=False))
+            return 0
+        collector = Collector(config, args.max_events, args.max_bytes)
         if args.command == 'run':
             print('Collector local-lab запущен; Ctrl+C останавливает процесс. Очередь НЕ зашифрована.', flush=True)
             while True:

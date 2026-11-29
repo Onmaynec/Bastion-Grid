@@ -38,3 +38,7 @@
 ## Федеративный доступ (0.9.0)
 
 См. [OIDC runbook](OIDC.md). SQLite обновляется до schema 4 с snapshot pre-v4, PostgreSQL — миграцией 002. В OIDC-профиле операторские lab keys не принимаются. OIDC identities не ротируются как lab key и не получают локальную смену роли/scope. Отзыв закрывает все сеансы; новая подписанная политика не снимает локальный отзыв автоматически. Для явного восстановления — trusted CLI restore-oidc и новая проверка IdP.
+
+## mTLS collector (0.10.0)
+
+После offline выдачи enrollment grant lab bearer такого collector больше не принимается, включая старые in-flight principals; отзыв/смена fingerprint через [GATEWAY](GATEWAY.md).

@@ -32,3 +32,7 @@
 | Policy tampering/rollback | Ed25519, canonical digest, monotonic revision, atomic session invalidation | DB administrator и компрометированный runtime вне threat model |
 | Stale MFA / старый key fallback | Signed acr/auth_time, session TTL, re-auth 300 с, persistent federation lock | Реальное MFA обеспечивает IdP; нет push revocation/SCIM |
 | Утечка credentials | No tokens in logs/storage/browser localStorage; generic callback errors; TLS verification | Локальные HTTP cookies только loopback; не production transport |
+
+## Telemetry Gateway (0.10.0)
+
+Недоверенный клиент не выбирает tenant: TLS цепочка + fingerprint + одноразовый enrollment, tenant process binding, live collector и source/asset scope. Reject неизвестного/отозванного сертификата, старого bearer, поддельных claims и replay кода; код хранится хешированным. Злоупотребление доверенной CA/ключом, локальной DB/CLI или дисковым доступом к broker остаётся за доверенной границей. Ограничены batch/соединения; распределённый DoS, automated PKI, disk exhaustion/retention не решены. Outbox lease/ACK предотвращают устаревшее подтверждение, consumer dedup — повторную logical запись. Необратимого внешнего действия нет; согласованный backup двух хранилищ обязателен.

@@ -1,5 +1,14 @@
 # История изменений
 
+## 0.10.0 — Telemetry Gateway & Outbox
+
+- mTLS HTTPS gateway, одноразовое подключение по закреплённому сертификату, отзыв/ротация, защита от bearer fallback.
+- Versioned event schemas 1/2, атомарный приём и ACK, совместимый collector HTTPS/spool.
+- Durable event/audit delivery ledger, 30-секундный lease, повтор с задержкой, DLQ, CAS-retry, crash recovery и независимый SQLite journal с идемпотентной вставкой.
+- SQLite 5 / PostgreSQL 003; backfill, перенос состояния, RLS, API и мониторинг в UI.
+- Реальная TLS QA CA, потеря ACK после commit, процессный exit, сбой broker file, конкурентные worker, миграции и защита tenant.
+- Профиль local-lab: не внешний production broker или распределённая PKI; execution выключен.
+
 ## 0.9.0 — 29 ноября 2026
 
 - OIDC Authorization Code + PKCE S256 с HTTPS discovery, RS256 JWKS, проверкой issuer/aud/azp/nonce/auth_time/acr.

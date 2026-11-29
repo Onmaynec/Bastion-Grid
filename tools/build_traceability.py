@@ -47,6 +47,19 @@ PARTIAL = {
  'SCA-008':['test_error_contract_and_no_stacktrace'],
 }
 
+# v0.10.0 is partial lab evidence only, not external-broker or formal RFP acceptance.
+PARTIAL.setdefault('ING-001',[]).extend(['test_mtls_tls_and_source_scope','test_mtls_enrollment_and_durable_dedup'])
+PARTIAL['ING-002'].append('test_schema_registry_and_atomic_validation')
+PARTIAL['ING-003'].append('test_mtls_enrollment_and_durable_dedup')
+PARTIAL['ING-004'].append('test_outbox_lost_ack_and_restart')
+PARTIAL['ING-005'].extend(['test_outbox_atomic_and_backfill','test_outbox_lost_ack_and_restart','test_outbox_process_exit_after_broker_commit'])
+PARTIAL['ING-009'].append('test_outbox_failure_retry_and_dlq')
+PARTIAL['ING-013'].append('test_outbox_http_authorization_and_redaction')
+PARTIAL['ING-014'].append('test_outbox_poison_does_not_block_healthy')
+PARTIAL['TEN-002'].extend(['test_outbox_concurrent_workers_and_tenant_binding','test_07_pg_gateway_and_delivery'])
+PARTIAL['OPS-009'].append('test_outbox_atomic_and_backfill')
+PARTIAL['INT-001'].append('test_gateway_contract')
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]

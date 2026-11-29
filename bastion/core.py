@@ -142,6 +142,9 @@ class Store:
         with self.connect() as db:
             row = db.execute("SELECT * FROM identities WHERE token_hash=? AND revoked=0 AND expires>? AND auth_method='lab'",
                              (key, time.time())).fetchone()
+            if row and row['role'] == 'collector':
+                from .gateway_access import require_lab
+                require_lab(db, row)
         require(row is not None, 'unauthorized', 'Требуется действующая учётная запись', 401)
         return dict(row)
 
@@ -152,6 +155,9 @@ class Store:
                          (p['token_hash'], p['tenant'], time.time())).fetchone()
         require(row is not None and row['version'] == p.get('version') and row['role'] == p['role']
                 and row['policy'] == p.get('policy'), 'unauthorized', 'Учётная запись изменилась; повторите вход', 401)
+        if row['role'] == 'collector':
+            from .gateway_access import require_live
+            require_live(db, p)
         if row['auth_method']=='lab' and row['role']!='collector':
             require(not db.execute('SELECT 1 FROM federated_policy WHERE tenant=?',(row['tenant'],)).fetchone(),
                     'unauthorized','Для этого тенанта требуется OIDC',401)
@@ -369,13 +375,8 @@ class Store:
         require(isinstance(events, list) and 1 <= len(events) <= 100, message='Batch: 1–100 событий')
         normalized = []
         for e in events:
-            exact_fields(e, ['event_id', 'source_id', 'asset_id', 'event_time', 'attributes', 'schema_version'],
-                         ['event_id', 'source_id', 'asset_id', 'event_time', 'attributes', 'schema_version'])
-            for k in ('event_id', 'source_id', 'asset_id', 'event_time'):
-                text_field(e, k)
-            require(e['schema_version'] == 1)
-            require(isinstance(e['attributes'], dict) and len(e['attributes']) <= 32)
-            require(len(canonical(e).encode()) <= 16384, 'event_too_large', 'Событие больше 16 КиБ', 413)
+            from .event_schema import validate
+            validate(e)
             try:
                 stamp = datetime.fromisoformat(e['event_time'].replace('Z', '+00:00'))
                 require(stamp.tzinfo is not None)
@@ -399,8 +400,8 @@ class Store:
                     self.telemetry.accepted_source(db, p, e['source_id'], duplicate=True)
                     continue
                 event = dict(e, tenant_id=p['tenant'], ingest_time=utc(), event_time=event_time,
-                             parser_version='canonical-v1', classification=asset.get('sensitivity', 'internal'), trace_id=uid(),
-                             origin={'identity_id': p.get('id'), 'mode': 'collector' if p['role']=='collector' else 'admin-injection'})
+                             parser_version=f"canonical-v{e['schema_version']}", classification=asset.get('sensitivity', 'internal'), trace_id=uid(),
+                             origin={'identity_id': p.get('id'), 'mode': 'mtls' if p.get('gateway_fingerprint') else 'collector' if p['role']=='collector' else 'admin-injection'})
                 cur = db.execute('INSERT INTO events(tenant,source_id,event_id,event_time,body,digest,accepted_at) '
                                  'VALUES(?,?,?,?,?,?,?)', (p['tenant'], e['source_id'], e['event_id'],
                                                         event_time, canonical(event), fingerprint, time.time()))

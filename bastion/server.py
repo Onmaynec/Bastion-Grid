@@ -264,6 +264,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = s.telemetry.create_source(p, body)
             elif len(tail) == 4 and tail[:2] == ['telemetry', 'sources'] and tail[3] == 'state' and self.command == 'POST':
                 result = s.telemetry.source_state(p, tail[2], body, self.version())
+            elif tail == ['telemetry', 'outbox'] and self.command == 'GET':
+                from .outbox import Dispatcher
+                s.authorize(p, 'audit')
+                result = Dispatcher(s,p['tenant']).status()
             elif tail == ['telemetry', 'health'] and self.command == 'GET':
                 result = s.telemetry.health(p)
             elif tail == ['telemetry', 'quotas'] and self.command == 'GET':

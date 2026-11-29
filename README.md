@@ -2,7 +2,7 @@
 
 Платформа для защитной телеметрии, расследований и управляемого реагирования.
 
-**Текущая версия: 0.9.0 — Enterprise Identity.** Реализован сквозной путь от синтетического события до кейса, доказательства и согласованной заявки. Полное ТЗ OMEGA R2 ещё не выполнено; промышленное внедрение этой версии не предусмотрено.
+**Текущая версия: 0.10.0 — Telemetry Gateway & Outbox.** Реализован сквозной путь от синтетического события до кейса, доказательства и согласованной заявки. Полное ТЗ OMEGA R2 ещё не выполнено; промышленное внедрение этой версии не предусмотрено.
 
 ## Запуск
 
@@ -40,14 +40,23 @@ python tools/demo.py
 
 **Заявки не исполняются на устройствах.** `APPROVED` означает только завершение согласования. В каждой заявке указаны `simulation_only: true` и `execution_enabled: false`. Сетевой изоляции, удалённого терминала и системных endpoint-служб в этой версии нет.
 
-## Новое в 0.9.0 — Enterprise Identity
+## Новое в 0.10.0 — Telemetry Gateway & Outbox
+
+- Отдельный loopback HTTPS gateway с обязательным TLS client certificate, SHA-256 pinning, одноразовым enrollment; отзыв/ротация и запрет bearer fallback для mTLS-collector.
+- Встроенный реестр event schemas 1/2, ограничение размера, проверка source/asset, атомарный durable ACK, дедупликация.
+- Transactional delivery ledger для событий и аудита (SQLite/PG). Dispatcher с lease, retry/backoff, DLQ и ручным повтором; отдельный SQLite JournalBroker дедуплицирует повтор после потери ACK.
+- Состояние доставки и DLQ в разделе «Телеметрия» и CLI; 47 API-операций основной консоли плюс 3 маршрута mTLS gateway.
+- Миграции SQLite schema 5 и PostgreSQL 003, backfill истории и перенос delivery/enrollment state с сохранением hashes.
+- [Runbook Gateway & Outbox](docs/runbooks/GATEWAY.md) · [контракт gateway](spec/gateway-openapi.json).
+
+## 0.9.0 — Enterprise Identity
 
 - Опциональный OIDC/SSO профайл для SQLite или PostgreSQL: Authorization Code, PKCE S256, одноразовые state/nonce, browser-bound callback, проверка JWT RS256 через доверенный JWKS.
 - MFA assurance от IdP: signed acr + auth_time, idle и абсолютный TTL сеанса до 15 минут, свежая MFA для привилегированных операций. Повторный вход с prompt=login и max_age=0.
 - Подписанная Ed25519 политика привязывает issuer/sub к локальному идентификатору, роли и ABAC scope. Версия и digest в БД; откат/collision revision запрещены. Активация нового revision атомарно закрывает старые сеансы.
-- Лабораторный human-key вход и bearer отключены для федеративного tenant даже при запуске без OIDC-конфигурации. Collector keys сохраняются для приёма.
+- Лабораторный human-key вход и bearer отключены для федеративного tenant даже при запуске без OIDC-конфигурации. Collector keys сохраняются для приёма, кроме привязанных к mTLS (v0.10.0).
 - Сеансы и роли отображаются в консоли. Локальный отзыв OIDC identity сохраняется при изменении политики; явное восстановление — trusted CLI с проверкой активной подписанной политики.
-- SQLite schema 4 и PostgreSQL migration 002 сохраняют данные предыдущей версии. Сохраняется импорт schema 3/4.
+- В v0.9.0 добавлены SQLite schema 4 и PG migration 002; актуальный импорт поддерживает schema 3/4/5.
 
 Начните с [руководства OIDC](docs/runbooks/OIDC.md). Интеграция проверяется на синтетическом HTTPS IdP; конкретные внешние IdP требуют собственной регистрации и проверки.
 
@@ -57,7 +66,7 @@ python tools/demo.py
 - RLS с FORCE на всех tenant-таблицах: привязка отдельной LOGIN-роли к одному tenant через session_user, независимая от HTTP-параметров и изменяемых GUC.
 - Версионированные SQL-миграции с SHA-256 ledger; offline импорт SQLite schema 3 сохраняет IDs, последовательности, данные сеансов, состояние очереди, аудит и evidence; проверяет контрольные суммы по каждой таблице.
 - Cursor pagination коллекций, включая аудит, сеансы, находки и источники. Evidence export остаётся целиком. У находок сортировка по приоритету сохраняется.
-- Transactional outbox на append аудита: сохраняется вместе с изменением в одной транзакции, без диспетчера и доставки на узлы.
+- Transactional outbox на append аудита: сохраняется вместе с изменением в одной транзакции; с v0.10.0 доступен локальный диспетчер, без доставки команд на узлы.
 - Отдельный обязательный CI job PostgreSQL: RLS, миграция, обработка и восстановление pg_dump/pg_restore. Запуск и ограничения — [руководство PostgreSQL](docs/runbooks/POSTGRESQL.md).
 
 ## Новое в 0.7.1
@@ -114,7 +123,7 @@ python -m tools.ui_smoke --seed
 - [Архитектура и границы доверия](docs/ARCHITECTURE.md)
 - [Реестр решений](docs/adr/README.md)
 - [Модель угроз](docs/THREAT_MODEL.md)
-- [Результаты проверки 0.9.0](docs/acceptance/REPORT-0.9.0.md) · [0.8.0](docs/acceptance/REPORT-0.8.0.md) · [0.7.1](docs/acceptance/REPORT-0.7.1.md)
+- [Результаты проверки 0.10.0](docs/acceptance/REPORT-0.10.0.md) · [0.9.0](docs/acceptance/REPORT-0.9.0.md) · [0.8.0](docs/acceptance/REPORT-0.8.0.md) · [0.7.1](docs/acceptance/REPORT-0.7.1.md)
 - [Полная матрица 619 требований](docs/acceptance/TRACEABILITY.md)
 - [Исходная матрица RFP R2](spec/requirements-r2.json)
 - [Текст приложенного ТЗ](spec/rfp-r2.txt)
@@ -125,6 +134,6 @@ python -m tools.ui_smoke --seed
 
 ## Ограничения
 
-SQLite и PostgreSQL, стандартный HTTP server и Python используются для воспроизводимого локального контура. Промышленная PostgreSQL эксплуатация, публичный TLS API, IdP refresh rotation, back-channel logout, SCIM, mTLS, KMS, подписанные агенты, шина событий, аналитическое хранилище, NDR/cloud/OT, HA/DR и масштаб OMEGA не реализованы. Поиск упорядочен по последовательности приёма, не по целевому `(timestamp, event_id)`. Списки объектов имеют курсорные страницы до 500 элементов; аудит экспортируется целиком. Квоты ограничивают локальный приём и backlog; retention, общий предел размера БД и промышленное распределение нагрузки отсутствуют.
+SQLite и PostgreSQL, стандартный HTTP server и Python используются для воспроизводимого локального контура. Промышленная PostgreSQL эксплуатация, публичный TLS API, IdP refresh rotation, back-channel logout, SCIM, промышленная PKI/mTLS, KMS, подписанные агенты, внешний распределённый брокер, аналитическое хранилище, NDR/cloud/OT, HA/DR и масштаб OMEGA не реализованы. Поиск упорядочен по последовательности приёма, не по целевому `(timestamp, event_id)`. Списки объектов имеют курсорные страницы до 500 элементов; аудит экспортируется целиком. Квоты ограничивают локальный приём и backlog; retention, общий предел размера БД и промышленное распределение нагрузки отсутствуют.
 
 Цепочка SHA-256 не защищает от администратора БД, который пересчитает всю историю. Проверяющий должен получить доверенный checkpoint независимым каналом. Цифровые подписи evidence и доверенное время не реализованы; подписи Ed25519 политик не являются подписями evidence. Внешняя сертификация, производительность R1/R2 и готовность к эксплуатации не заявляются.

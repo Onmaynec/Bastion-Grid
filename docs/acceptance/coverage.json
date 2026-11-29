@@ -1,5 +1,5 @@
 {
-  "release": "0.9.0",
+  "release": "0.10.0",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -126,7 +126,9 @@
         "test_10000_scoped_reads",
         "test_search_cursor_and_filter",
         "test_03_rls_and_outbox",
-        "test_all_pages_and_scope"
+        "test_all_pages_and_scope",
+        "test_outbox_concurrent_workers_and_tenant_binding",
+        "test_07_pg_gateway_and_delivery"
       ],
       "accepted": false
     },
@@ -431,15 +433,19 @@
     },
     {
       "id": "ING-001",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_mtls_tls_and_source_scope",
+        "test_mtls_enrollment_and_durable_dedup"
+      ],
       "accepted": false
     },
     {
       "id": "ING-002",
       "status": "partial_lab",
       "tests": [
-        "test_bad_event_time_and_oversize"
+        "test_bad_event_time_and_oversize",
+        "test_schema_registry_and_atomic_validation"
       ],
       "accepted": false
     },
@@ -448,7 +454,8 @@
       "status": "partial_lab",
       "tests": [
         "test_registered_source_binds_collector_and_assets",
-        "test_admin_cannot_spoof_registered_collector"
+        "test_admin_cannot_spoof_registered_collector",
+        "test_mtls_enrollment_and_durable_dedup"
       ],
       "accepted": false
     },
@@ -457,7 +464,8 @@
       "status": "partial_lab",
       "tests": [
         "test_concurrent_dedup",
-        "test_idempotency_conflict_rolls_back_batch"
+        "test_idempotency_conflict_rolls_back_batch",
+        "test_outbox_lost_ack_and_restart"
       ],
       "accepted": false
     },
@@ -465,7 +473,10 @@
       "id": "ING-005",
       "status": "partial_lab",
       "tests": [
-        "test_durable_ack_restart_and_dedup"
+        "test_durable_ack_restart_and_dedup",
+        "test_outbox_atomic_and_backfill",
+        "test_outbox_lost_ack_and_restart",
+        "test_outbox_process_exit_after_broker_commit"
       ],
       "accepted": false
     },
@@ -494,7 +505,8 @@
       "status": "partial_lab",
       "tests": [
         "test_three_attempts_dead_letter_and_redacted_metadata",
-        "test_manual_retry_does_not_duplicate_logical_effects"
+        "test_manual_retry_does_not_duplicate_logical_effects",
+        "test_outbox_failure_retry_and_dlq"
       ],
       "accepted": false
     },
@@ -522,7 +534,8 @@
       "id": "ING-013",
       "status": "partial_lab",
       "tests": [
-        "test_health_routes_and_error_contract"
+        "test_health_routes_and_error_contract",
+        "test_outbox_http_authorization_and_redaction"
       ],
       "accepted": false
     },
@@ -530,7 +543,8 @@
       "id": "ING-014",
       "status": "partial_lab",
       "tests": [
-        "test_poison_event_does_not_rollback_healthy_event"
+        "test_poison_event_does_not_rollback_healthy_event",
+        "test_outbox_poison_does_not_block_healthy"
       ],
       "accepted": false
     },
@@ -1045,7 +1059,8 @@
       "id": "INT-001",
       "status": "partial_lab",
       "tests": [
-        "test_contract_routes"
+        "test_contract_routes",
+        "test_gateway_contract"
       ],
       "accepted": false
     },
@@ -1289,7 +1304,8 @@
         "test_v1_upgrade_preserves_data_and_keys_closes_sessions",
         "test_future_schema_fails_closed",
         "test_v2_to_v3_preserves_live_sessions_and_event_state",
-        "test_migration_aborts_if_snapshot_fails"
+        "test_migration_aborts_if_snapshot_fails",
+        "test_outbox_atomic_and_backfill"
       ],
       "accepted": false
     },
