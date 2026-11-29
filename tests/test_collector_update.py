@@ -24,7 +24,8 @@ class UpdateTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name)
+        # Windows TEMP may use DOS short names; stage/activate canonicalize the trusted root.
+        self.root=Path(self.temp.name).resolve(strict=True)
         self.deploy=self.root/'deployment'
         key=Ed25519PrivateKey.generate()
         self.private=self.root/'private.pem';self.public=self.root/'public.pem'
