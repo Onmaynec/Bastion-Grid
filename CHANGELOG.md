@@ -1,5 +1,30 @@
 # История изменений
 
+## 0.11.0 — Endpoint Collector Reliability
+
+- AES-256-GCM для payload, привязка шифротекста к очереди и sequence, отдельный ключ, fail-closed и проверяемая атомарная миграция schema 1 → 2.
+- Локальный process lock, cooperative stop, диагностика, native Windows SCM/systemd, ограниченные привилегии и bounded restart.
+- Ed25519 manifest, SHA-256 inventory, проверка архива и активного выпуска, offline stage/activate/rollback без перезаписи spool.
+- QA: повреждение ключа/БД, восстановление после crash, потеря связи и replay, безопасный update/rollback, mTLS с шифрованной очередью.
+- Серверная схема не меняется; execution выключен, сбор — синтетический heartbeat, не production EDR.
+
+## 0.10.0 — Telemetry Gateway & Outbox
+
+- mTLS HTTPS gateway, одноразовое подключение по закреплённому сертификату, отзыв/ротация, защита от bearer fallback.
+- Versioned event schemas 1/2, атомарный приём и ACK, совместимый collector HTTPS/spool.
+- Durable event/audit delivery ledger, 30-секундный lease, повтор с задержкой, DLQ, CAS-retry, crash recovery и независимый SQLite journal с идемпотентной вставкой.
+- SQLite 5 / PostgreSQL 003; backfill, перенос состояния, RLS, API и мониторинг в UI.
+- Реальная TLS QA CA, потеря ACK после commit, процессный exit, сбой broker file, конкурентные worker, миграции и защита tenant.
+- Профиль local-lab: не внешний production broker или распределённая PKI; execution выключен.
+
+## 0.9.0 — 29 ноября 2026
+
+- OIDC Authorization Code + PKCE S256 с HTTPS discovery, RS256 JWKS, проверкой issuer/aud/azp/nonce/auth_time/acr.
+- Подписанные Ed25519 mappings, версия политики и запрет отката; локальные RBAC/ABAC и отзыв/восстановление федеративных identities.
+- Ограничение и принудительное завершение сеансов, свежая MFA для привилегий, повторный вход, SSO UI. Автоматической замены на lab human key нет.
+- SQLite schema 4 и PostgreSQL migration 002; прежние lab данные и профили сохранены.
+- Интеграционные HTTPS OIDC/PG и браузерные проверки; новые зависимости закреплены и проверяются CI.
+
 ## 0.8.0 — 29 ноября 2026
 
 - Добавлен отдельный PostgreSQL lab-профиль с RLS и пулом, tenant-local sequences, версионированной схемой, привязкой LOGIN-роли и transactional outbox.

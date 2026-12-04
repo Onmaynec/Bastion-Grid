@@ -1,11 +1,11 @@
-## BASTION GRID 0.8.0 — Storage Foundation
+## BASTION GRID 0.11.0 — Endpoint Collector Reliability
 
-- SQLite Local Lab остаётся default; введён опциональный PostgreSQL 16+ lab-профиль с pool, RLS FORCE, tenant-local counters и отдельным versioned schema ledger.
-- RLS привязывает LOGIN к tenant через session_user, независимо от HTTP tenant и GUC. Составные FK защищают sessions, detections, sources.
-- Offline SQLite schema 3 → PostgreSQL: контрольные суммы всех 11 исходных таблиц, сохранение последовательностей и проверка audit/evidence.
-- Cursor pagination всех коллекций, transactional outbox без внешнего dispatch; сохранены 12 разделов консоли.
-- Публикация проверенного source archive только после Linux/Windows, Chromium, PostgreSQL integration (изоляция/импорт/restore), dependency audit и контроля версии.
+- AES-256-GCM payload, отдельный ключ, fail-closed, проверенная миграция schema 1 → 2 с сохранением event ID, sequence и состояния повторов.
+- Windows SCM и Linux systemd: явная установка, минимальные привилегии, cooperative stop и ограниченные перезапуски после crash.
+- Локальная диагностика и проверка очереди; подписанный offline update (Ed25519/SHA-256 inventory), staged activation и ручной rollback.
+- Совместимость предыдущей foreground очереди; для службы schema 2 обязательна. Сервер SQLite 5 / PostgreSQL 003 без изменений.
+- CI: Linux/Windows, native service smoke, mTLS encrypted spool, PostgreSQL, Chromium 12 разделов, OIDC, audit и версия.
 
-[PostgreSQL runbook](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/POSTGRESQL.md)
+[Настройка collector](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/COLLECTOR_SERVICE.md).
 
-Это лабораторный prerelease. Production OIDC, TLS, HA, broker, agent execution, performance и формальная приёмка OMEGA R2 не заявляются.
+Лабораторный prerelease: только синтетический loopback heartbeat. Нет production EDR, OS event collection, автоматического rollout, vendor-signed MSI/DEB/RPM, KMS или удалённого исполнения. Не формальная приёмка RFP.

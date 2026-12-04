@@ -1,5 +1,6 @@
 """Generate the lab OpenAPI contract without external dependencies."""
 import json
+from copy import deepcopy
 from pathlib import Path
 from release_version import version_tag
 
@@ -23,7 +24,7 @@ schemas = {
                      'severity': enum('low','medium','high','critical'), 'technique': {'type':'string','maxLength':40}},
                     ['name','field','operator','value']),
     'Event': obj({'event_id': S, 'source_id': S, 'asset_id': S, 'event_time': {'type':'string','format':'date-time'},
-                  'schema_version': {'const':1}, 'attributes': {'type':'object','maxProperties':32}},
+                  'schema_version': {'type':'integer','enum':[1,2]}, 'attributes': {'type':'object','maxProperties':32}},
                  ['event_id','source_id','asset_id','event_time','schema_version','attributes']),
     'Batch': obj({'events': {'type':'array','minItems':1,'maxItems':100,'items':ref('Event')}}, ['events']),
     'Search': obj({'limit': {'type':'integer','minimum':1,'maximum':100,'default':50},
@@ -57,9 +58,19 @@ schemas = {
                               'audit':{'type':'array','items':{'type':'object'}},'checkpoint':S,'signature':{'type':'null'},
                               'trust':{'const':'unanchored-local-hash-chain'}}},
     'Session': {'type':'object','required':['subject','role','tenant','csrf'],
-                'properties':{'subject':S,'role':S,'tenant':S,'csrf':{'type':['string','null']},'profile':S}},
+                'properties':{'subject':S,'role':S,'tenant':S,'csrf':{'type':['string','null']},'profile':S,'auth_method':enum('lab','oidc'),'acr':{'type':['string','null']},'auth_time':{'type':['number','null']}}},
     'Logout': obj({'logged_out':{'const':True}}, ['logged_out']),
 }
+schemas['Event']['allOf'] = [{'if':{'properties':{'schema_version':{'const':2}}},
+    'then':{'properties':{'attributes':{'required':['event_type'],'properties':{
+        'event_type':{'type':'string','pattern':r'^[a-z][a-z0-9_.-]{0,63}$'}}}}}}]
+schemas['DeliveryCounts']=obj({state:{'type':'integer','minimum':0} for state in
+    ('pending','leased','retry','dead','done')},('pending','leased','retry','dead','done'))
+schemas['DeliveryDead']=obj({'stream':enum('audit','event'),'seq':I,'attempts':I,
+    'error_code':S,'revision':I},('stream','seq','attempts','error_code','revision'))
+schemas['DeliveryStatus']=obj({'tenant':S,'counts':obj({'audit':ref('DeliveryCounts'),'event':ref('DeliveryCounts')},('audit','event')),
+    'bound':{'type':'boolean'},'dead_letters':{'type':'array','maxItems':100,'items':ref('DeliveryDead')},
+    'max_attempts':{'const':5}},('tenant','counts','bound','dead_letters','max_attempts'))
 schemas['Predicate'] = obj({'field':enum('event_type','outcome','process_name','severity'),
     'operator':enum('eq','gte','contains'),'value':{'type':['string','number']}}, ['field','operator','value'])
 schemas['RuleInput']['required'] = ['name']
@@ -92,7 +103,7 @@ schemas.update({
                          'policy':ref('AccessPolicy')}, ['subject','role','ttl_seconds','policy']),
     'Identity': {'type':'object','required':['id','subject','role','expires','revoked','version','policy','status'],
                  'properties':{'id':S,'subject':S,'role':S,'expires':{'type':'number'},'revoked':{'type':'integer'},
-                               'version':I,'policy':ref('AccessPolicy'),'status':enum('active','revoked','expired'),
+                               'version':I,'auth_method':enum('lab','oidc'),'policy':ref('AccessPolicy'),'status':enum('active','revoked','expired'),
                                'token':{'type':'string','description':'Показывается один раз при issue/rotate'},
                                'token_display':{'const':'once'}}},
     'RotateIdentity': obj({'ttl_seconds':{'type':'integer','minimum':60,'maximum':86400}}, ['ttl_seconds']),
@@ -101,7 +112,8 @@ schemas.update({
     'SessionList': obj({'items':{'type':'array','items':{'type':'object',
                         'required':['id','subject','role','created_at','last_seen','expires'],
                         'properties':{'id':S,'subject':S,'role':S,'created_at':{'type':'number'},
-                                      'last_seen':{'type':'number'},'expires':{'type':'number'}}}}}, ['items']),
+                                      'last_seen':{'type':'number'},'expires':{'type':'number'},'auth_method':enum('lab','oidc'),
+                                      'acr':{'type':['string','null']},'auth_time':{'type':['number','null']}}}}}, ['items']),
     'IdentityList': obj({'items':{'type':'array','items':ref('Identity')}}, ['items']),
     'RevokedSession': obj({'revoked':{'const':True}}, ['revoked']),
 })
@@ -198,6 +210,7 @@ endpoint('sessions/{id}/revoke','post','Завершить один разреш
 endpoint('telemetry/sources','get','Зарегистрированные источники тенанта',response='SourceList')
 endpoint('telemetry/sources','post','Привязать источник к collector и активам','SourceInput','Source')
 endpoint('telemetry/sources/{id}/state','post','Приостановить или возобновить источник','SourceState','Source',version=True)
+endpoint('telemetry/outbox','get','Метаданные доставки event/audit без payload',response='DeliveryStatus')
 endpoint('telemetry/health','get','Состояние локального конвейера',response='Health')
 endpoint('telemetry/quotas','get','Действующие квоты тенанта',response='Quotas')
 endpoint('telemetry/quotas','post','Транзакционно изменить квоты','QuotaInput','Quotas',version=True)
@@ -215,6 +228,19 @@ for route in ['assets','rules','alerts','cases','responses','evidence','audit',
         {'name':'after','in':'query','schema':{'type':'integer','minimum':0} if route=='audit' else {'type':'string','maxLength':200}},
         {'name':'limit','in':'query','schema':{'type':'integer','minimum':1,'maximum':500,'default':500}},
     ]
+schemas['OIDCConfig']=obj({'enabled':{'type':'boolean'}},['enabled'])
+schemas['OIDCStart']=obj({'authorization_url':{'type':'string','format':'uri'}},['authorization_url'])
+schemas['Empty']=obj({},[])
+schemas['OIDCStartInput']=obj({'reauth':{'type':'boolean','default':False}},[])
+endpoint('oidc/config','get','Настройки входа',response='OIDCConfig',anonymous=True)
+endpoint('oidc/start','post','Начать одноразовый OIDC Code + PKCE',request='OIDCStartInput',response='OIDCStart',anonymous=True)
+endpoint('oidc/callback','get','Callback провайдера; 303 на консоль или страницу ошибки',response='Empty',anonymous=True)
+callback=paths['/api/v1/oidc/callback']['get']
+del callback['responses']['200']
+callback['responses']['303']={'description':'Сеанс создан или вход отклонён; перенаправление на локальный UI',
+                              'headers':{'Location':{'schema':{'type':'string'}}}}
+callback['parameters']=[{'name':key,'in':'query','required':key=='state','schema':{'type':'string'}}
+                        for key in ('state','code','iss','session_state','error','error_description','error_uri')]
 for item in paths.values():
     for operation in item.values():
         operation['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'},
@@ -224,5 +250,33 @@ contract={'openapi':'3.1.0','info':{'title':'BASTION GRID local lab API','versio
  'servers':[{'url':'http://127.0.0.1:8080'}], 'paths':paths,
  'components':{'schemas':schemas,'securitySchemes':{'bearerAuth':{'type':'http','scheme':'bearer'},
               'sessionCookie':{'type':'apiKey','in':'cookie','name':'bg_session'}}}}
+# Separate HTTPS ingress contract. No bearer/cookie schemes are offered on this listener.
+gateway_schemas = {name:deepcopy(schemas[name]) for name in ('Event','Batch','Ack')}
+gateway_schemas.update({
+    'GatewayError':obj({k:{'type':'string'} for k in ('error_code','message','request_id')},
+                        ('error_code','message','request_id')),
+    'EnrollInput':obj({'code':{'type':'string','minLength':1,'maxLength':128}},('code',)),
+    'Enrolled':obj({'enrolled':{'const':True},'collector_id':S},('enrolled','collector_id')),
+    'Registry':obj({'schemas':{'type':'array','items':obj({'version':I,'schema':{'type':'object'},
+        'max_bytes':{'const':16384}},('version','schema','max_bytes'))}},('schemas',))
+})
+def gateway_op(summary, response, request=None):
+    op={'summary':summary,'security':[{'mutualTLS':[]}],
+        'responses':{'200':{'description':'Успешно','content':{'application/json':{'schema':ref(response)}}},
+            **{str(code):{'description':'Запрос отклонён','content':{'application/json':{'schema':ref('GatewayError')}}}
+               for code in (400,401,403,404,409,413,415,422,429,500,503)}}}
+    op['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'}}}
+    if request:
+        op['requestBody']={'required':True,'content':{'application/json':{'schema':ref(request)}}}
+    return op
+gateway_contract={'openapi':'3.1.0','info':{'title':'BASTION GRID mTLS Gateway','version':version_tag()[1:],
+    'description':'Только локальный TLS listener; handshake failure не является HTTP ошибкой.'},
+    'servers':[{'url':'https://127.0.0.1:8443'}],
+    'paths':{
+        '/api/v1/gateway/enroll':{'post':gateway_op('Одноразовое подключение сертификата','Enrolled','EnrollInput')},
+        '/api/v1/gateway/schemas':{'get':gateway_op('Версии схем','Registry')},
+        '/api/v1/events/ingest':{'post':gateway_op('Durable ACK после commit','Ack','Batch')}},
+    'components':{'securitySchemes':{'mutualTLS':{'type':'mutualTLS'}},'schemas':gateway_schemas}}
 if __name__=='__main__':
     Path('spec/openapi.json').write_text(json.dumps(contract,ensure_ascii=False,indent=2)+'\n', encoding='utf-8', newline='\n')
+    Path('spec/gateway-openapi.json').write_text(json.dumps(gateway_contract,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')

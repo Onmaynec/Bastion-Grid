@@ -6,7 +6,7 @@
 |---|---|---|
 | 0.1.0 Local baseline | Транзакционный сквозной lab-контур | Локальные регрессии; **не завершает M1** |
 | 0.2.0 Access Control | Лабораторные identities, ротация, сеансы, application ABAC, schema migration | Локальные тесты; **Identity/M1 не завершён** |
-| Identity completion | PostgreSQL/RLS, OIDC Code+PKCE, MFA assurance, подписанные политики | IAM/TEN P0 и отрицательные тесты всех ресурсов |
+| Identity completion | Production TLS, IdP interoperability, refresh rotation, SCIM / back-channel revocation, policy distribution | IAM/TEN P0 и независимая формальная приёмка |
 | 0.3.0 Durable telemetry (local) | Реестр источников, квоты, изоляция ошибок, DLQ/retry, показатели очереди | Локальные регрессии; промышленный ingestion не завершён |
 | Telemetry completion | Gateway, mTLS enrollment, schema registry, внешний broker | ACK/replay/poison/fairness с реальными инфраструктурными отказами |
 | 0.4.0 Local Collector | Foreground heartbeat, SQLite spool, ACK/retry, локальные счётчики и CLI | Локальные регрессии Windows/Linux; endpoint baseline не завершён |
@@ -18,12 +18,14 @@
 | 0.7.0 Local Posture | Импорт находок, дедупликация, provenance, приоритет, план исправления | Локальные регрессии; промышленный Posture не завершён |
 | 0.7.1 Stability & Release Recovery | UI, backup/restore, версия, защищённый выпуск | Зелёный CI и проверенный prerelease; local-lab |
 | 0.8.0 Storage Foundation | PostgreSQL lab, RLS, pooling, SQLite import, pagination, outbox | Миграция с сохранением контрольных сумм, отрицательные tenant-пробы, backup/restore |
-| 0.9.0 Enterprise Identity | OIDC Code+PKCE, MFA assurance, сессии и mapping, подписанные политики | IAM/TEN P0; независимые отрицательные проверки |
-| Posture completion | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
+| 0.9.0 Enterprise Identity | OIDC Code+PKCE, MFA/reauth, сессии и mapping, подписанные политики (lab) | HTTPS IdP fixture, отрицательные проверки, PostgreSQL RLS и Chromium |
+| 0.10.0 Telemetry Gateway & Outbox | Доставка outbox, enrollment, mTLS, схема событий и отдельный ingestion gateway | mTLS QA, local journal dedup, retry, poison и broker fault tests; внешняя шина не реализована, действия на узлах отключены |
+| 0.11.0 Endpoint Collector Reliability | Службы Windows/Linux, управляемый жизненный цикл, зашифрованный spool, локальная диагностика и безопасное обновление | Обновление без потери очереди, recovery, тесты ОС; удалённое выполнение не включать |
+| 0.12.0 Posture & SBOM Integration | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
 | OMEGA P4–P8 | Graph/hunting, NDR, cloud/Kubernetes/identity, OT/email/TI, SOAR, UEBA/ML | Изолированные модули, replay, safety и privacy gates |
 | OMEGA P9–P10 | Region federation, fencing, KMS grants, supply chain, compliance | DR game days, residency, signed provenance |
 | OMEGA P11 | Полная эксплуатационная приёмка | Все AT/E2E, независимая проверка, документация и передача |
 
 Числа 12k EPS R1, 85k steady EPS и 300k surge EPS R2 остаются целевыми показателями, а не результатами этой версии. Нельзя закрывать performance-пункты по unit-тестам SQLite. Нельзя закрывать WIN/MAC signing по сборке исходников без сертификатов, entitlement и проверки на соответствующих ОС.
 
-Ближайший блокирующий результат: промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.
+Ближайший инженерный этап: Posture & SBOM Integration (0.12.0): локальный импорт SPDX/CycloneDX, CMDB mapping, CVE feed fixture, reconciliation и доказательство исправления. Промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL остаются блокерами production. До него запрещено считать любую версию production-ready, даже если демонстрационный UI выглядит завершённым.

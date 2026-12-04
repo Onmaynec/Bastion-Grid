@@ -22,6 +22,7 @@ def validate_release():
     version = tag[1:]
     expected = {
         'pyproject.toml': tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'],
+        'spec/gateway-openapi.json': json.loads(Path('spec/gateway-openapi.json').read_text(encoding='utf-8'))['info']['version'],
         'spec/openapi.json': json.loads(Path('spec/openapi.json').read_text(encoding='utf-8'))['info']['version'],
         'docs/acceptance/coverage.json': json.loads(Path('docs/acceptance/coverage.json').read_text(encoding='utf-8'))['release'],
     }

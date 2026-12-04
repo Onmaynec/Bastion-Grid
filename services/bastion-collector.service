@@ -1,0 +1,30 @@
+[Unit]
+Description=BASTION GRID — local endpoint collector
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=bastion-collector
+Group=bastion-collector
+WorkingDirectory=/var/lib/bastion-collector
+ExecStart=/opt/bastion/python/bin/python -I -B /opt/bastion/collector_entry.py --config /etc/bastion/collector.json --deployment /opt/bastion/releases --public-key /etc/bastion/update-public.pem
+StateDirectory=bastion-collector
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/var/lib/bastion-collector
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target

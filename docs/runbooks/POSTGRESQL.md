@@ -1,6 +1,6 @@
-# Storage Foundation — PostgreSQL 16+ (v0.8.0)
+# Storage Foundation — PostgreSQL 16+ (v0.10.0)
 
-Профиль лабораторный, opt-in. SQLite остаётся по умолчанию. Не публикуйте HTTP server в сеть: OIDC/TLS/HA, secret management, промышленный broker и endpoint execution не реализованы.
+Профиль лабораторный, opt-in. SQLite остаётся по умолчанию. Не публикуйте HTTP server в сеть: публичный TLS/HA, secret management, промышленный broker и endpoint execution не реализованы.
 
 ## Подготовка
 
@@ -38,7 +38,7 @@ python -m bastion --storage postgresql --bound-tenant northstar-lab serve --lab
 
 Откройте http://127.0.0.1:8080. CLI сохраняет lab credentials в var/. Другой tenant требует другого LOGIN и отдельного процесса; не переключайте tenant через SET или HTTP header. PostgreSQL server использует свой RLS; SQLite остаётся локальным application-enforced multi-tenant профилем.
 
-## Перенос SQLite schema 3
+## Перенос SQLite schema 3 или 4
 
 1. Остановите источник и все приложения, работающие с целевым tenant. Используйте consistent SQLite backup, созданный штатным backup v0.7.1+.
 2. Подготовьте пустой tenant PostgreSQL по инструкции выше, **не запускайте init**. Задайте BASTION_POSTGRES_DSN runtime роли, привязанной к исходному tenant.
@@ -48,9 +48,11 @@ python -m bastion --storage postgresql --bound-tenant northstar-lab serve --lab
 python -m bastion.pg_import var/source-backup.sqlite3 --tenant northstar-lab
 ```
 
-Импорт читает SQLite в read-only snapshot, проверяет schema 3, quick_check, foreign_key_check, цепочку audit/evidence. В одной PostgreSQL транзакции переносит 11 таблиц, включая live sessions, ID, event/audit seq, квоты, очередь, idempotency, источники и detection keys. Сравнивает count и SHA-256 канонических строк каждой таблицы и checkpoint, восстанавливает tenant counters. Повторный импорт в непустой tenant отклоняется; не существует overwrite. Evidence и credentials не печатаются в отчёте. Для второго tenant выполните отдельно под его LOGIN.
+При обновлении PostgreSQL с v0.8.0 сначала выполните pg_dump и `python -m bastion.pg_admin migrate` (002 сохраняет lab identities и sessions; 003 backfill audit/event delivery).
 
-Исторические audit записи формируют исторические outbox записи: **доставка отключена**. Хранение canonical JSON и libpq JSONB-выражения требуют данных, совместимых с PostgreSQL (например, NUL в JSON не поддерживается); несовместимость или нарушение новых FK откатывают весь импорт. Инструмент рассчитан на лабораторные объёмы, материализует строки для проверки hashes.
+Импорт читает SQLite в read-only snapshot, проверяет schema 3/4/5, quick_check, foreign_key_check, цепочку audit/evidence. В одной PostgreSQL транзакции переносит 15 таблиц (включая federated_policy для 4/5, gateway_collectors, delivery_target и delivery_queue для schema 5), включая live sessions, ID, event/audit seq, квоты, очередь, idempotency, источники и detection keys. Сравнивает count и SHA-256 канонических строк каждой таблицы и checkpoint, восстанавливает tenant counters. Повторный импорт в непустой tenant отклоняется; не существует overwrite. Evidence и credentials не печатаются в отчёте. Для второго tenant выполните отдельно под его LOGIN.
+
+Исторические audit/event записи формируют delivery ledger. Для schema 5 исходный delivery state и broker binding сохраняются; для 3/4 записи pending. Доставка — только после явного запуска отдельного диспетчера. См. [GATEWAY](GATEWAY.md). Хранение canonical JSON и libpq JSONB-выражения требуют данных, совместимых с PostgreSQL (например, NUL в JSON не поддерживается); несовместимость или нарушение новых FK откатывают весь импорт. Инструмент рассчитан на лабораторные объёмы, материализует строки для проверки hashes.
 
 Сохраните отчёт переноса и исходный backup. Используйте прежние lab tokens до истечения TTL, не выполните init поверх переноса. Проверьте login, очередь и evidence export. Возврат — остановить PG-профиль, запустить исходную SQLite копию; новые PG-изменения обратно не переносятся.
 
@@ -72,3 +74,5 @@ pg_restore --exit-on-error -d bastion_restore bastion-lab-verified.dump
 ## API pagination
 
 GET коллекции принимают limit=1..500 (default 500), after=next_cursor из последней страницы, возвращают items, limit, next_cursor. У audit cursor целочисленный, у findings — priority:id, у остальных — string ID. Клиент не формирует курсор самостоятельно. Events/search и telemetry/dead-letters сохраняют свои числовые курсоры. После изменения данных обновите список; keyset pagination не является snapshot между запросами. Findings сканирует видимый набор по приоритету. Evidence export сохраняет целую цепочку. 
+
+Для OIDC поверх PostgreSQL выполните [runbook OIDC](OIDC.md). После импорта federation schema 4/5 используется прежняя активная подписанная политика и доверенный ключ; не запускайте human lab fallback.

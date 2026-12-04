@@ -20,9 +20,10 @@ WEB = Path(__file__).with_name('web')
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, store):
+    def __init__(self, address, store, federation=None):
         require(address[0] == '127.0.0.1', message='Lab profile привязывается только к 127.0.0.1')
         self.store = store
+        self.federation = federation
         self.stop = threading.Event()
         self.login_attempts = {}
         self.login_lock = threading.Lock()
@@ -67,7 +68,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('X-Request-ID', self.request_id)
         for k, v in (headers or {}).items():
-            self.send_header(k, v)
+            for entry in (v if isinstance(v,tuple) else (v,)):
+                self.send_header(k, entry)
         self.end_headers()
         self.wfile.write(data)
 
@@ -90,36 +92,58 @@ class Handler(BaseHTTPRequestHandler):
         require(isinstance(value, dict))
         return value
 
+    def lab_allowed(self,db,p,interactive=False):
+        federation=self.server.federation
+        if federation:
+            require(p['tenant']==federation.tenant,'unauthorized','Недействительная учётная запись',401)
+        configured=db.execute('SELECT 1 FROM federated_policy WHERE tenant=?',(p['tenant'],)).fetchone()
+        # Even if the server is accidentally restarted without OIDC config, human lab
+        # keys never become a fallback for a tenant with persisted federation.
+        require((not interactive and p['role']=='collector') or not (configured or federation),
+                'unauthorized','Для этого тенанта требуется OIDC',401)
+
     def principal(self):
         authorization = self.headers.get('Authorization', '')
+        s=self.server.store
+        federation=self.server.federation
         if authorization.startswith('Bearer '):
             require(not self.headers.get('Origin'), 'forbidden', 'Bearer разрешён только API-клиентам', 403)
-            return self.server.store.authenticate(authorization[7:])
+            p=s.authenticate(authorization[7:])
+            with s.connect() as db:
+                self.lab_allowed(db,p)
+            return p
         cookie = SimpleCookie()
         cookie.load(self.headers.get('Cookie', ''))
         require('bg_session' in cookie, 'unauthorized', 'Войдите в стенд', 401)
         token_hash = hashlib.sha256(cookie['bg_session'].value.encode()).hexdigest()
-        with self.server.store.connect() as db:
-            row = db.execute('SELECT s.csrf,s.id AS session_id,s.expires AS session_expires,i.* FROM sessions s '
-                             'JOIN identities i ON i.token_hash=s.identity_hash WHERE s.token_hash=?',
-                             (token_hash,)).fetchone()
-        require(row is not None and not row['revoked'] and min(row['expires'], row['session_expires']) > time.time(),
-                'unauthorized', 'Сеанс истёк или отозван', 401)
-        if self.command != 'GET':
-            require(secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), row['csrf']),
-                    'csrf_failed', 'Требуется CSRF token', 403)
-        with self.server.store.tx() as db:
-            db.execute('UPDATE sessions SET last_seen=? WHERE id=?', (time.time(), row['session_id']))
-        return dict(row)
+        # Validate and touch the session in the same write transaction.
+        with s.tx() as db:
+            session=db.execute('SELECT * FROM sessions WHERE token_hash=?',(token_hash,)).fetchone()
+            require(session is not None,'unauthorized','Сеанс завершён',401)
+            row=db.execute('SELECT * FROM identities WHERE token_hash=?',(session['identity_hash'],)).fetchone()
+            require(row is not None,'unauthorized','Сеанс завершён',401)
+            s.check_session(db,row,session)
+            if row['auth_method']=='oidc':
+                require(federation is not None and federation.tenant==row['tenant']
+                        and session['policy_digest']==federation.digest,
+                        'unauthorized','Сеанс завершён',401)
+                federation.active(db)
+            else:
+                self.lab_allowed(db,row,True)
+            if self.command != 'GET':
+                require(secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), session['csrf']),
+                        'csrf_failed', 'Требуется CSRF token', 403)
+            db.execute('UPDATE sessions SET last_seen=? WHERE id=?',(time.time(),session['id']))
+            return dict(row)|{'csrf':session['csrf'],'session_id':session['id'],
+                              'session_expires':session['expires'],'acr':session['acr'],
+                              'auth_time':session['auth_time']}
 
     def version(self):
         v = self.headers.get('If-Match', '').strip('"')
         require(v.isdecimal(), 'precondition_required', 'Нужен If-Match с текущей версией', 428)
         return int(v)
 
-    def login(self, body):
-        exact_fields(body, ['token'], ['token'])
-        token = text_field(body, 'token')
+    def rate_limit_login(self):
         with self.server.login_lock:
             now = time.monotonic()
             attempts = self.server.login_attempts.get(self.client_address[0], [])
@@ -127,10 +151,15 @@ class Handler(BaseHTTPRequestHandler):
             require(len(attempts) < 20, 'rate_limited', 'Повторите вход через минуту', 429)
             attempts.append(now)
             self.server.login_attempts[self.client_address[0]] = attempts
+    def login(self, body):
+        exact_fields(body, ['token'], ['token'])
+        token=text_field(body,'token')
+        self.rate_limit_login()
         p = self.server.store.authenticate(token)
         require(p['role'] != 'collector', 'forbidden', 'Collector не может открыть UI', 403)
         session, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with self.server.store.tx() as db:
+            self.lab_allowed(db,p,True)
             self.server.store.live_principal(db, p)
             db.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
             db.execute('INSERT INTO sessions(token_hash,identity_hash,csrf,expires,id,created_at,last_seen) '
@@ -139,8 +168,35 @@ class Handler(BaseHTTPRequestHandler):
                         min(time.time()+900, p['expires']), uid(), time.time(), time.time()))
             self.server.store.audit(db, p, 'session.created', p['subject'])
         return {'subject': p['subject'], 'role': p['role'], 'tenant': p['tenant'], 'csrf': csrf,
-                'policy': json.loads(p['policy']), 'version': p['version']}, {
+                'policy': json.loads(p['policy']), 'version': p['version'], 'auth_method':'lab'}, {
             'Set-Cookie': f'bg_session={session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=900'}
+
+    def oidc_host(self):
+        federation=self.server.federation
+        require(federation is not None,'not_found','OIDC не настроен',404)
+        require(self.headers.get('Host')==urlsplit(federation.redirect_uri).netloc,
+                'invalid_host','Используйте точный loopback адрес OIDC',400)
+        return federation
+
+    def oidc_callback(self):
+        federation=self.oidc_host()
+        clear='bg_oidc_flow=; Path=/api/v1/oidc/callback; Max-Age=0; HttpOnly; SameSite=Lax'
+        try:
+            raw=urlsplit(self.path).query
+            require(len(raw)<=8192,'invalid_request')
+            query=parse_qs(raw,keep_blank_values=True,max_num_fields=8,strict_parsing=True)
+            require(all(len(v)==1 for v in query.values()),'invalid_request')
+            cookie=SimpleCookie()
+            cookie.load(self.headers.get('Cookie',''))
+            require('bg_oidc_flow' in cookie,'oidc_denied','Вход через OIDC не подтверждён',401)
+            token,ttl=federation.complete({key:value[0] for key,value in query.items()},cookie['bg_oidc_flow'].value)
+            return self.reply(303,b'',{'Location':'/','Set-Cookie':(
+                f'bg_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={ttl}',clear)})
+        except (Problem,ValueError,TypeError,KeyError):
+            return self.reply(303,b'',{'Location':'/?oidc=failed','Set-Cookie':clear})
+        except Exception:
+            log.error('OIDC callback failed: %s',self.request_id)
+            return self.reply(303,b'',{'Location':'/?oidc=failed','Set-Cookie':clear})
 
     def collection_query(self, numeric=False):
         query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -166,7 +222,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == 'GET' and path == '/healthz':
                 return self.reply(200, {'status': 'ok', 'version': __version__, 'profile': 'local-lab',
                                         'storage': self.server.store.storage_profile})
+            if path=='/api/v1/oidc/config' and self.command=='GET':
+                return self.reply(200,{'enabled':self.server.federation is not None})
+            if path=='/api/v1/oidc/callback' and self.command=='GET':
+                return self.oidc_callback()
             body = self.body() if self.command in {'POST', 'PATCH'} else {}
+            if path=='/api/v1/oidc/start' and self.command=='POST':
+                federation=self.oidc_host()
+                exact_fields(body,['reauth'])
+                reauth=body.get('reauth',False)
+                require(type(reauth) is bool)
+                self.rate_limit_login()
+                url,browser=federation.start(reauth)
+                return self.reply(200,{'authorization_url':url},{'Set-Cookie':
+                    f'bg_oidc_flow={browser}; Path=/api/v1/oidc/callback; Max-Age=300; HttpOnly; SameSite=Lax'})
             if path == '/api/v1/session' and self.command == 'POST':
                 result, headers = self.login(body)
                 return self.reply(200, result, headers)
@@ -174,11 +243,13 @@ class Handler(BaseHTTPRequestHandler):
             s = self.server.store
             if path == '/api/v1/session' and self.command == 'GET':
                 return self.reply(200, {'subject': p['subject'], 'role': p['role'], 'tenant': p['tenant'],
-                                        'csrf': p.get('csrf'), 'profile': 'local-lab',
+                                        'csrf': p.get('csrf'), 'profile': 'oidc-lab' if p['auth_method']=='oidc' else 'local-lab',
+                                        'auth_method':p['auth_method'], 'acr':p.get('acr'), 'auth_time':p.get('auth_time'),
                                         'policy': json.loads(p['policy']), 'version': p['version']})
             if path == '/api/v1/logout' and self.command == 'POST':
                 require('csrf' in p, 'invalid_request')
                 with s.tx() as db:
+                    s.live_principal(db,p)
                     db.execute('DELETE FROM sessions WHERE csrf=? AND identity_hash=?', (p['csrf'], p['token_hash']))
                     s.audit(db, p, 'session.closed', p['subject'])
                 return self.reply(200, {'logged_out': True}, {'Set-Cookie': 'bg_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
@@ -193,6 +264,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = s.telemetry.create_source(p, body)
             elif len(tail) == 4 and tail[:2] == ['telemetry', 'sources'] and tail[3] == 'state' and self.command == 'POST':
                 result = s.telemetry.source_state(p, tail[2], body, self.version())
+            elif tail == ['telemetry', 'outbox'] and self.command == 'GET':
+                from .outbox import Dispatcher
+                s.authorize(p, 'audit')
+                result = Dispatcher(s,p['tenant']).status()
             elif tail == ['telemetry', 'health'] and self.command == 'GET':
                 result = s.telemetry.health(p)
             elif tail == ['telemetry', 'quotas'] and self.command == 'GET':

@@ -1,0 +1,9 @@
+{
+  "url": "https://127.0.0.1:8443",
+  "source_id": "lab-mtls-source",
+  "asset_id": "REPLACE_WITH_ASSET_UUID",
+  "certificate": "tls/client.pem",
+  "key": "tls/client-key.pem",
+  "ca": "tls/ca.pem",
+  "spool": "collector-mtls-spool.sqlite3"
+}
