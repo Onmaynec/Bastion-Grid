@@ -1,0 +1,18 @@
+{
+  "tenant": "northstar-lab",
+  "issuer": "https://issuer.example.invalid/realm",
+  "client_id": "replace-with-registered-client",
+  "revision": 1,
+  "expires_at": 0,
+  "acr_values": ["REPLACE_WITH_VERIFIED_MFA_ACR"],
+  "max_age": 900,
+  "idle_seconds": 300,
+  "absolute_seconds": 900,
+  "subjects": {
+    "REPLACE_WITH_IDP_STABLE_SUB": {
+      "subject": "oidc:operator",
+      "role": "admin",
+      "policy": {"groups": ["*"], "max_sensitivity": "restricted", "assigned_only": false}
+    }
+  }
+}

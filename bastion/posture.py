@@ -1,6 +1,7 @@
 """Local finding intake and audited remediation; scanner claims are not independently verified."""
 from datetime import date, datetime, timezone
 import json
+import heapq
 import uuid
 import time
 
@@ -64,23 +65,34 @@ class Posture:
                 created.append(object_id)
         return {'created': created, 'duplicates': duplicates, 'atomic': True}
 
-    def list(self, p):
+    def list(self, p, after='', limit=500):
         self.store.authorize(p, 'read')
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
+        def key(obj):
+            return (-obj['priority_score'], obj['id'])
+        position = None
+        if after:
+            parts = after.split(':', 1)
+            require(len(parts) == 2 and parts[0].isdecimal() and int(parts[0]) <= 100 and bool(parts[1]))
+            position = (-int(parts[0]), parts[1])
         with self.store.connect() as db:
             db.execute('BEGIN')
-            result = []
-            for row in db.execute("SELECT body FROM objects WHERE tenant=? AND kind='findings' ORDER BY id", (p['tenant'],)):
-                obj = json.loads(row['body'])
-                if not self.store.visible(db, p, 'findings', obj):
-                    continue
-                require(len(result) < 500, 'query_budget', 'Более 500 доступных находок; фильтрация пока не реализована', 422)
-                asset = self.store.get(db, p, 'assets', obj['asset_id'])
-                score = SEVERITY[obj['severity']] * asset['criticality']
-                result.append(obj | {'priority_score': score, 'asset_criticality': asset['criticality'],
-                    'overdue': bool(obj['due_date'] and obj['due_date'] < datetime.now(timezone.utc).date().isoformat()
-                                    and obj['status'] not in ('fixed', 'false_positive', 'accepted'))})
-        return {'items': sorted(result, key=lambda x: (-x['priority_score'], x['id'])),
-                'limit': 500, 'priority_model': 'severity-weight-times-asset-criticality'}
+            def visible():
+                for row in db.execute("SELECT body FROM objects WHERE tenant=? AND kind='findings' ORDER BY id", (p['tenant'],)):
+                    obj = json.loads(row['body'])
+                    if not self.store.visible(db, p, 'findings', obj):
+                        continue
+                    asset = self.store.get(db, p, 'assets', obj['asset_id'])
+                    score = SEVERITY[obj['severity']] * asset['criticality']
+                    result = obj | {'priority_score': score, 'asset_criticality': asset['criticality'],
+                        'overdue': bool(obj['due_date'] and obj['due_date'] < datetime.now(timezone.utc).date().isoformat()
+                                        and obj['status'] not in ('fixed', 'false_positive', 'accepted'))}
+                    if position is None or key(result) > position:
+                        yield result
+            result = heapq.nsmallest(limit+1, visible(), key=key)
+        return {'items': result[:limit], 'limit': limit,
+                'next_cursor': str(result[limit-1]['priority_score'])+':'+result[limit-1]['id'] if len(result)>limit else None,
+                'priority_model': 'severity-weight-times-asset-criticality'}
 
     def update(self, p, object_id, body, version):
         self.store.authorize(p, 'case')

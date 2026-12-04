@@ -1,12 +1,17 @@
 {
-  "release": "0.7.1",
+  "release": "0.11.0",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
     {
       "id": "IAM-001",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_oidc_real_code_exchange_and_policy",
+        "test_oidc_state_cookie_pkce_replay_and_expiry",
+        "test_oidc_invalid_claims_and_signatures",
+        "test_oidc_discovery_and_tls"
+      ],
       "accepted": false
     },
     {
@@ -14,14 +19,18 @@
       "status": "partial_lab",
       "tests": [
         "test_revocation_invalidates_cookie",
-        "test_logout_invalidates_session"
+        "test_logout_invalidates_session",
+        "test_oidc_idle_absolute_and_no_lab_fallback"
       ],
       "accepted": false
     },
     {
       "id": "IAM-003",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_oidc_privileged_freshness_and_reauth",
+        "test_oidc_invalid_claims_and_signatures"
+      ],
       "accepted": false
     },
     {
@@ -29,14 +38,17 @@
       "status": "partial_lab",
       "tests": [
         "test_asset_group_and_sensitivity_filter",
-        "test_assigned_only_cases_and_related_objects"
+        "test_assigned_only_cases_and_related_objects",
+        "test_oidc_real_code_exchange_and_policy"
       ],
       "accepted": false
     },
     {
       "id": "IAM-005",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_signed_policy_activation_rollback_and_revocation"
+      ],
       "accepted": false
     },
     {
@@ -65,7 +77,8 @@
       "status": "partial_lab",
       "tests": [
         "test_revocation_immediate",
-        "test_rotation_invalidates_all_target_cookies_and_old_bearer"
+        "test_rotation_invalidates_all_target_cookies_and_old_bearer",
+        "test_signed_policy_activation_rollback_and_revocation"
       ],
       "accepted": false
     },
@@ -74,7 +87,8 @@
       "status": "partial_lab",
       "tests": [
         "test_sessions_list_hides_secrets",
-        "test_revoke_one_session_keeps_other"
+        "test_revoke_one_session_keeps_other",
+        "test_oidc_idle_absolute_and_no_lab_fallback"
       ],
       "accepted": false
     },
@@ -83,7 +97,8 @@
       "status": "partial_lab",
       "tests": [
         "test_cross_tenant_transition",
-        "test_10000_scoped_reads"
+        "test_10000_scoped_reads",
+        "test_03_rls_and_outbox"
       ],
       "accepted": false
     },
@@ -107,8 +122,13 @@
       "id": "TEN-002",
       "status": "partial_lab",
       "tests": [
+        "test_06_pg_oidc_and_rls",
         "test_10000_scoped_reads",
-        "test_search_cursor_and_filter"
+        "test_search_cursor_and_filter",
+        "test_03_rls_and_outbox",
+        "test_all_pages_and_scope",
+        "test_outbox_concurrent_workers_and_tenant_binding",
+        "test_07_pg_gateway_and_delivery"
       ],
       "accepted": false
     },
@@ -261,8 +281,10 @@
     },
     {
       "id": "WIN-002",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_mtls_collector_spool"
+      ],
       "accepted": false
     },
     {
@@ -294,7 +316,10 @@
       "status": "partial_lab",
       "tests": [
         "test_collector_queue_cap_preserves_oldest",
-        "test_collector_restart_preserves_event_ids"
+        "test_collector_restart_preserves_event_ids",
+        "test_encrypted_spool_restart_and_ack",
+        "test_encrypted_wrong_key_and_tamper_fail_closed",
+        "test_spool_migration_preserves_sequence_event_and_retry"
       ],
       "accepted": false
     },
@@ -306,8 +331,13 @@
     },
     {
       "id": "WIN-009",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_signed_update_activate_rollback_preserves_spool",
+        "test_update_rejects_tampered_archive_and_signature",
+        "test_update_rejects_active_spool_and_modified_release",
+        "test_update_launch_verifies_signed_active_version"
+      ],
       "accepted": false
     },
     {
@@ -320,7 +350,8 @@
       "id": "WIN-011",
       "status": "partial_lab",
       "tests": [
-        "test_collector_cli_sample_and_status"
+        "test_collector_cli_sample_and_status",
+        "test_collector_runtime_stop_and_recovery"
       ],
       "accepted": false
     },
@@ -332,8 +363,11 @@
     },
     {
       "id": "WIN-013",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_spool_process_lock_released_after_crash",
+        "test_collector_runtime_stop_and_recovery"
+      ],
       "accepted": false
     },
     {
@@ -383,14 +417,22 @@
       "status": "partial_lab",
       "tests": [
         "test_collector_byte_cap",
-        "test_collector_lost_ack_replays_identical_event"
+        "test_collector_lost_ack_replays_identical_event",
+        "test_encrypted_spool_restart_and_ack",
+        "test_encrypted_wrong_key_and_tamper_fail_closed",
+        "test_spool_migration_preserves_sequence_event_and_retry"
       ],
       "accepted": false
     },
     {
       "id": "LNX-009",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_signed_update_activate_rollback_preserves_spool",
+        "test_update_rejects_tampered_archive_and_signature",
+        "test_update_rejects_active_spool_and_modified_release",
+        "test_update_launch_verifies_signed_active_version"
+      ],
       "accepted": false
     },
     {
@@ -413,15 +455,19 @@
     },
     {
       "id": "ING-001",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_mtls_tls_and_source_scope",
+        "test_mtls_enrollment_and_durable_dedup"
+      ],
       "accepted": false
     },
     {
       "id": "ING-002",
       "status": "partial_lab",
       "tests": [
-        "test_bad_event_time_and_oversize"
+        "test_bad_event_time_and_oversize",
+        "test_schema_registry_and_atomic_validation"
       ],
       "accepted": false
     },
@@ -430,7 +476,8 @@
       "status": "partial_lab",
       "tests": [
         "test_registered_source_binds_collector_and_assets",
-        "test_admin_cannot_spoof_registered_collector"
+        "test_admin_cannot_spoof_registered_collector",
+        "test_mtls_enrollment_and_durable_dedup"
       ],
       "accepted": false
     },
@@ -439,7 +486,8 @@
       "status": "partial_lab",
       "tests": [
         "test_concurrent_dedup",
-        "test_idempotency_conflict_rolls_back_batch"
+        "test_idempotency_conflict_rolls_back_batch",
+        "test_outbox_lost_ack_and_restart"
       ],
       "accepted": false
     },
@@ -447,7 +495,10 @@
       "id": "ING-005",
       "status": "partial_lab",
       "tests": [
-        "test_durable_ack_restart_and_dedup"
+        "test_durable_ack_restart_and_dedup",
+        "test_outbox_atomic_and_backfill",
+        "test_outbox_lost_ack_and_restart",
+        "test_outbox_process_exit_after_broker_commit"
       ],
       "accepted": false
     },
@@ -476,7 +527,8 @@
       "status": "partial_lab",
       "tests": [
         "test_three_attempts_dead_letter_and_redacted_metadata",
-        "test_manual_retry_does_not_duplicate_logical_effects"
+        "test_manual_retry_does_not_duplicate_logical_effects",
+        "test_outbox_failure_retry_and_dlq"
       ],
       "accepted": false
     },
@@ -504,7 +556,8 @@
       "id": "ING-013",
       "status": "partial_lab",
       "tests": [
-        "test_health_routes_and_error_contract"
+        "test_health_routes_and_error_contract",
+        "test_outbox_http_authorization_and_redaction"
       ],
       "accepted": false
     },
@@ -512,7 +565,8 @@
       "id": "ING-014",
       "status": "partial_lab",
       "tests": [
-        "test_poison_event_does_not_rollback_healthy_event"
+        "test_poison_event_does_not_rollback_healthy_event",
+        "test_outbox_poison_does_not_block_healthy"
       ],
       "accepted": false
     },
@@ -1027,7 +1081,8 @@
       "id": "INT-001",
       "status": "partial_lab",
       "tests": [
-        "test_contract_routes"
+        "test_contract_routes",
+        "test_gateway_contract"
       ],
       "accepted": false
     },
@@ -1053,7 +1108,10 @@
       "id": "INT-005",
       "status": "partial_lab",
       "tests": [
-        "test_search_cursor_and_filter"
+        "test_search_cursor_and_filter",
+        "test_all_pages_and_scope",
+        "test_findings_priority_pages",
+        "test_identity_pages"
       ],
       "accepted": false
     },
@@ -1231,6 +1289,7 @@
       "id": "OPS-005",
       "status": "partial_lab",
       "tests": [
+        "test_04_backup_restore",
         "test_backup_restores_cases_and_evidence",
         "test_live_wal_backup_preserves_posture_and_evidence",
         "test_backup_refuses_existing_destination",
@@ -1260,10 +1319,17 @@
       "id": "OPS-009",
       "status": "partial_lab",
       "tests": [
+        "test_sqlite_v3_upgrade_preserves_lab_data",
+        "test_00_pg_upgrade_v08_preserves_lab_session",
+        "test_01_migrations_and_role_rejection",
+        "test_02_import_and_workflow",
         "test_v1_upgrade_preserves_data_and_keys_closes_sessions",
         "test_future_schema_fails_closed",
         "test_v2_to_v3_preserves_live_sessions_and_event_state",
-        "test_migration_aborts_if_snapshot_fails"
+        "test_migration_aborts_if_snapshot_fails",
+        "test_outbox_atomic_and_backfill",
+        "test_spool_migration_preserves_sequence_event_and_retry",
+        "test_spool_migration_failure_preserves_original"
       ],
       "accepted": false
     },

@@ -10,13 +10,16 @@ PARTIAL = {
  'WIN-007':['test_collector_queue_cap_preserves_oldest','test_collector_restart_preserves_event_ids'],
  'LNX-008':['test_collector_byte_cap','test_collector_lost_ack_replays_identical_event'],
  'WIN-011':['test_collector_cli_sample_and_status'],
- 'IAM-002':['test_revocation_invalidates_cookie','test_logout_invalidates_session'],
- 'IAM-004':['test_asset_group_and_sensitivity_filter','test_assigned_only_cases_and_related_objects'], 'IAM-006':['test_approval_quorum_and_no_execution','test_self_approval_even_if_role_elevated'],
- 'IAM-009':['test_revocation_immediate','test_rotation_invalidates_all_target_cookies_and_old_bearer'],
- 'IAM-010':['test_sessions_list_hides_secrets','test_revoke_one_session_keeps_other'],
- 'OPS-009':['test_v1_upgrade_preserves_data_and_keys_closes_sessions','test_future_schema_fails_closed','test_v2_to_v3_preserves_live_sessions_and_event_state','test_migration_aborts_if_snapshot_fails'], 'IAM-011':['test_cross_tenant_transition','test_10000_scoped_reads'],
+ 'IAM-001':['test_oidc_real_code_exchange_and_policy','test_oidc_state_cookie_pkce_replay_and_expiry','test_oidc_invalid_claims_and_signatures','test_oidc_discovery_and_tls'],
+ 'IAM-003':['test_oidc_privileged_freshness_and_reauth','test_oidc_invalid_claims_and_signatures'],
+ 'IAM-005':['test_signed_policy_activation_rollback_and_revocation'],
+ 'IAM-002':['test_revocation_invalidates_cookie','test_logout_invalidates_session','test_oidc_idle_absolute_and_no_lab_fallback'],
+ 'IAM-004':['test_asset_group_and_sensitivity_filter','test_assigned_only_cases_and_related_objects','test_oidc_real_code_exchange_and_policy'], 'IAM-006':['test_approval_quorum_and_no_execution','test_self_approval_even_if_role_elevated'],
+ 'IAM-009':['test_revocation_immediate','test_rotation_invalidates_all_target_cookies_and_old_bearer','test_signed_policy_activation_rollback_and_revocation'],
+ 'IAM-010':['test_sessions_list_hides_secrets','test_revoke_one_session_keeps_other','test_oidc_idle_absolute_and_no_lab_fallback'],
+ 'OPS-009':['test_sqlite_v3_upgrade_preserves_lab_data','test_00_pg_upgrade_v08_preserves_lab_session','test_01_migrations_and_role_rejection','test_02_import_and_workflow','test_v1_upgrade_preserves_data_and_keys_closes_sessions','test_future_schema_fails_closed','test_v2_to_v3_preserves_live_sessions_and_event_state','test_migration_aborts_if_snapshot_fails'], 'IAM-011':['test_cross_tenant_transition','test_10000_scoped_reads','test_03_rls_and_outbox'],
  'IAM-012':['test_role_denial_audited'], 'TEN-001':['test_tenant_from_server_only'],
- 'TEN-002':['test_10000_scoped_reads','test_search_cursor_and_filter'], 'TEN-012':['test_10000_scoped_reads'],
+ 'TEN-002':['test_06_pg_oidc_and_rls','test_10000_scoped_reads','test_search_cursor_and_filter','test_03_rls_and_outbox','test_all_pages_and_scope'], 'TEN-012':['test_10000_scoped_reads'],
  'AST-001':['test_durable_ack_restart_and_dedup'], 'AST-006':['test_http_create_and_tenant_spoof'],
  'ING-002':['test_bad_event_time_and_oversize'], 'ING-004':['test_concurrent_dedup','test_idempotency_conflict_rolls_back_batch'],
  'ING-003':['test_registered_source_binds_collector_and_assets','test_admin_cannot_spoof_registered_collector'],
@@ -34,8 +37,8 @@ PARTIAL = {
  'INC-005':['test_state_machine_version_and_reason'], 'INC-007':['test_evidence_export_and_offline_verifier'],
  'RSP-001':['test_no_arbitrary_command'], 'RSP-003':['test_approval_quorum_and_no_execution'],
  'RSP-005':['test_expired_approval','test_expiry_persists_once_and_preserves_terminal','test_approval_cancel_race_version'], 'RSP-010':['test_approval_quorum_and_no_execution'],
- 'INT-001':['test_contract_routes'], 'INT-005':['test_search_cursor_and_filter'],
- 'INT-006':['test_error_contract_and_no_stacktrace'], 'OPS-005':['test_backup_restores_cases_and_evidence','test_live_wal_backup_preserves_posture_and_evidence','test_backup_refuses_existing_destination','test_cli_backup_legacy_without_migrating_source'],
+ 'INT-001':['test_contract_routes'], 'INT-005':['test_search_cursor_and_filter','test_all_pages_and_scope','test_findings_priority_pages','test_identity_pages'],
+ 'INT-006':['test_error_contract_and_no_stacktrace'], 'OPS-005':['test_04_backup_restore','test_backup_restores_cases_and_evidence','test_live_wal_backup_preserves_posture_and_evidence','test_backup_refuses_existing_destination','test_cli_backup_legacy_without_migrating_source'],
  'GOV-001':['test_role_denial_audited'], 'GOV-002':['test_audit_tamper_and_truncation'],
  'GOV-003':['test_evidence_export_and_offline_verifier'],
  'EVD-001':['test_evidence_export_and_offline_verifier'], 'EVD-002':['test_tampered_payload_and_metadata','test_verifier_bad_base64_and_size','test_verifier_sequence_and_duplicate_evidence'],
@@ -43,6 +46,29 @@ PARTIAL = {
  'SCA-003':['test_10000_scoped_reads'], 'SCA-006':['test_csrf','test_cookie_security_and_csp'],
  'SCA-008':['test_error_contract_and_no_stacktrace'],
 }
+
+# v0.10.0 is partial lab evidence only, not external-broker or formal RFP acceptance.
+PARTIAL.setdefault('ING-001',[]).extend(['test_mtls_tls_and_source_scope','test_mtls_enrollment_and_durable_dedup'])
+PARTIAL['ING-002'].append('test_schema_registry_and_atomic_validation')
+PARTIAL['ING-003'].append('test_mtls_enrollment_and_durable_dedup')
+PARTIAL['ING-004'].append('test_outbox_lost_ack_and_restart')
+PARTIAL['ING-005'].extend(['test_outbox_atomic_and_backfill','test_outbox_lost_ack_and_restart','test_outbox_process_exit_after_broker_commit'])
+PARTIAL['ING-009'].append('test_outbox_failure_retry_and_dlq')
+PARTIAL['ING-013'].append('test_outbox_http_authorization_and_redaction')
+PARTIAL['ING-014'].append('test_outbox_poison_does_not_block_healthy')
+PARTIAL['TEN-002'].extend(['test_outbox_concurrent_workers_and_tenant_binding','test_07_pg_gateway_and_delivery'])
+PARTIAL['OPS-009'].append('test_outbox_atomic_and_backfill')
+PARTIAL['INT-001'].append('test_gateway_contract')
+
+# v0.11.0: local mechanisms only, not OS packaging/signing or formal acceptance.
+PARTIAL['WIN-007'].extend(['test_encrypted_spool_restart_and_ack','test_encrypted_wrong_key_and_tamper_fail_closed','test_spool_migration_preserves_sequence_event_and_retry'])
+PARTIAL['LNX-008'].extend(PARTIAL['WIN-007'][-3:])
+PARTIAL['WIN-011'].append('test_collector_runtime_stop_and_recovery')
+PARTIAL['WIN-013']=['test_spool_process_lock_released_after_crash','test_collector_runtime_stop_and_recovery']
+PARTIAL['WIN-009']=['test_signed_update_activate_rollback_preserves_spool','test_update_rejects_tampered_archive_and_signature','test_update_rejects_active_spool_and_modified_release','test_update_launch_verifies_signed_active_version']
+PARTIAL['LNX-009']=list(PARTIAL['WIN-009'])
+PARTIAL['WIN-002']=['test_mtls_collector_spool']
+PARTIAL['OPS-009'].extend(['test_spool_migration_preserves_sequence_event_and_retry','test_spool_migration_failure_preserves_original'])
 
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))

@@ -72,13 +72,26 @@ def exact_fields(body, allowed, required=()):
     require(set(required) <= set(body), message='Отсутствуют обязательные поля')
 
 
+def page_result(items, limit, key='id'):
+    return {'items': items[:limit], 'limit': limit,
+            'next_cursor': items[limit-1][key] if len(items) > limit else None}
+
+
 class Store:
+    storage_profile = 'sqlite'
+
     def __init__(self, path):
         self.path = str(path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             self.migration_backup = migrate(db)
+        self._init_components()
+
+    def close(self):
+        pass
+
+    def _init_components(self):
         from .access import AccessControl
         self.access = AccessControl(self)
         from .telemetry import Telemetry
@@ -115,7 +128,7 @@ class Store:
             db.close()
 
     def identity(self, tenant, subject, role, lifetime=86400):
-        require(role in ROLES)
+        require(role in ROLES and not subject.startswith('oidc:'))
         token = secrets.token_urlsafe(32)
         with self.tx() as db:
             db.execute('INSERT INTO identities(token_hash,tenant,subject,role,expires,revoked,id,version,policy) '
@@ -127,8 +140,11 @@ class Store:
     def authenticate(self, token):
         key = hashlib.sha256(token.encode()).hexdigest()
         with self.connect() as db:
-            row = db.execute('SELECT * FROM identities WHERE token_hash=? AND revoked=0 AND expires>?',
+            row = db.execute("SELECT * FROM identities WHERE token_hash=? AND revoked=0 AND expires>? AND auth_method='lab'",
                              (key, time.time())).fetchone()
+            if row and row['role'] == 'collector':
+                from .gateway_access import require_lab
+                require_lab(db, row)
         require(row is not None, 'unauthorized', 'Требуется действующая учётная запись', 401)
         return dict(row)
 
@@ -139,10 +155,29 @@ class Store:
                          (p['token_hash'], p['tenant'], time.time())).fetchone()
         require(row is not None and row['version'] == p.get('version') and row['role'] == p['role']
                 and row['policy'] == p.get('policy'), 'unauthorized', 'Учётная запись изменилась; повторите вход', 401)
+        if row['role'] == 'collector':
+            from .gateway_access import require_live
+            require_live(db, p)
+        if row['auth_method']=='lab' and row['role']!='collector':
+            require(not db.execute('SELECT 1 FROM federated_policy WHERE tenant=?',(row['tenant'],)).fetchone(),
+                    'unauthorized','Для этого тенанта требуется OIDC',401)
+        if row['auth_method']=='oidc':
+            require(p.get('session_id'), 'unauthorized', 'OIDC требует сеанс', 401)
         if p.get('session_id'):
-            session = db.execute('SELECT 1 FROM sessions WHERE id=? AND identity_hash=? AND expires>?',
+            session = db.execute('SELECT * FROM sessions WHERE id=? AND identity_hash=? AND expires>?',
                                  (p['session_id'], p['token_hash'], time.time())).fetchone()
-            require(session is not None, 'unauthorized', 'Сеанс завершён', 401)
+            self.check_session(db, row, session)
+
+    def check_session(self, db, identity, session):
+        now = time.time()
+        valid = (session is not None and session['auth_method'] == identity['auth_method']
+                 and min(session['expires'], identity['expires']) > now and not identity['revoked'])
+        if valid and identity['auth_method'] == 'oidc':
+            policy = db.execute('SELECT * FROM federated_policy WHERE tenant=?', (identity['tenant'],)).fetchone()
+            valid = (policy is not None and session['policy_digest'] == policy['digest']
+                     and policy['expires'] > now and session['idle_seconds'] is not None
+                     and session['last_seen']+session['idle_seconds'] > now)
+        require(valid, 'unauthorized', 'Сеанс завершён', 401)
 
     def authorize(self, p, permission):
         if (permission not in ROLES[p['role']] or
@@ -150,6 +185,12 @@ class Store:
             with self.tx() as db:
                 self.audit(db, p, 'access.denied', permission, {'decision': 'deny', 'policy_version': 1})
             raise Problem(403, 'forbidden', 'Недостаточно полномочий')
+        if p.get('auth_method')=='oidc' and permission in {'asset','rule','publish','identity','request','approve','audit'}:
+            auth_time=p.get('auth_time')
+            if type(auth_time) not in (int,float) or not 0<=time.time()-auth_time+10<=310:
+                with self.tx() as db:
+                    self.audit(db,p,'access.denied',permission,{'decision':'deny','reason':'reauth_required'})
+                raise Problem(403,'reauth_required','Подтвердите MFA повторным входом через SSO')
 
     def audit(self, db, p, action, resource, details=None):
         row = db.execute('SELECT hash FROM audit WHERE tenant=? ORDER BY seq DESC LIMIT 1',
@@ -202,20 +243,40 @@ class Store:
         return dict(id=uid(), tenant_id=p['tenant'], version=1, created_at=utc(),
                     created_by=p['subject'], **fields)
 
-    def list(self, p, kind):
+    def collection(self, p, kind, after=None, limit=500):
         self.authorize(p, 'audit' if kind == 'audit' else 'read')
+        require(type(limit) is int and 1 <= limit <= 500)
+        if kind == 'audit':
+            after = 0 if after is None else after
+            require(type(after) is int and 0 <= after <= 9223372036854775807)
+            with self.connect() as db:
+                rows = db.execute('SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? AND seq>? '
+                                  'ORDER BY seq LIMIT ?', (p['tenant'], after, limit+1))
+                items = [dict(r) | {'body': json.loads(r['body'])} for r in rows]
+            return page_result(items, limit, 'seq')
+        after = '' if after is None else after
+        require(isinstance(after, str) and len(after) <= 200)
         with self.connect() as db:
-            if kind == 'audit':
-                return [dict(r) | {'body': json.loads(r['body'])} for r in db.execute(
-                    'SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? ORDER BY seq', (p['tenant'],))]
+            db.execute('BEGIN')
             items = []
-            for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? ORDER BY id', (p['tenant'], kind)):
+            for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? AND id>? ORDER BY id',
+                                  (p['tenant'], kind, after)):
                 obj = json.loads(row[0])
                 if self.visible(db, p, kind, obj):
                     items.append(obj)
-                    if len(items) == 500:
+                    if len(items) > limit:
                         break
-            return items
+        return page_result(items, limit, 'id')
+
+    def list(self, p, kind):
+        # Retain the in-process API for fixtures and independently verified exports.
+        items, cursor = [], None
+        while True:
+            page = self.collection(p, kind, cursor)
+            items.extend(page['items'])
+            cursor = page['next_cursor']
+            if cursor is None:
+                return items
 
     def create_asset(self, p, body):
         self.authorize(p, 'asset')
@@ -314,13 +375,8 @@ class Store:
         require(isinstance(events, list) and 1 <= len(events) <= 100, message='Batch: 1–100 событий')
         normalized = []
         for e in events:
-            exact_fields(e, ['event_id', 'source_id', 'asset_id', 'event_time', 'attributes', 'schema_version'],
-                         ['event_id', 'source_id', 'asset_id', 'event_time', 'attributes', 'schema_version'])
-            for k in ('event_id', 'source_id', 'asset_id', 'event_time'):
-                text_field(e, k)
-            require(e['schema_version'] == 1)
-            require(isinstance(e['attributes'], dict) and len(e['attributes']) <= 32)
-            require(len(canonical(e).encode()) <= 16384, 'event_too_large', 'Событие больше 16 КиБ', 413)
+            from .event_schema import validate
+            validate(e)
             try:
                 stamp = datetime.fromisoformat(e['event_time'].replace('Z', '+00:00'))
                 require(stamp.tzinfo is not None)
@@ -344,8 +400,8 @@ class Store:
                     self.telemetry.accepted_source(db, p, e['source_id'], duplicate=True)
                     continue
                 event = dict(e, tenant_id=p['tenant'], ingest_time=utc(), event_time=event_time,
-                             parser_version='canonical-v1', classification=asset.get('sensitivity', 'internal'), trace_id=uid(),
-                             origin={'identity_id': p.get('id'), 'mode': 'collector' if p['role']=='collector' else 'admin-injection'})
+                             parser_version=f"canonical-v{e['schema_version']}", classification=asset.get('sensitivity', 'internal'), trace_id=uid(),
+                             origin={'identity_id': p.get('id'), 'mode': 'mtls' if p.get('gateway_fingerprint') else 'collector' if p['role']=='collector' else 'admin-injection'})
                 cur = db.execute('INSERT INTO events(tenant,source_id,event_id,event_time,body,digest,accepted_at) '
                                  'VALUES(?,?,?,?,?,?,?)', (p['tenant'], e['source_id'], e['event_id'],
                                                         event_time, canonical(event), fingerprint, time.time()))

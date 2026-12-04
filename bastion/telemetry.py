@@ -3,7 +3,7 @@ import json
 import sqlite3
 import time
 
-from .core import Problem, canonical, exact_fields, require, text_field, uid, utc
+from .core import page_result, Problem, canonical, exact_fields, require, text_field, uid, utc
 
 DEFAULT_QUOTAS = {'max_events_per_minute': 10000, 'max_bytes_per_day': 1073741824, 'max_pending': 10000}
 QUOTA_LIMITS = {'max_events_per_minute': (1, 1000000), 'max_bytes_per_day': (1024, 107374182400),
@@ -20,12 +20,13 @@ class Telemetry:
     def write_guard(self, p):
         self.store.authorize(p, 'identity')
 
-    def sources(self, p):
+    def sources(self, p, after='', limit=500):
         self.read_guard(p)
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
-            rows = db.execute('SELECT * FROM sources WHERE tenant=? ORDER BY name LIMIT 501', (p['tenant'],)).fetchall()
-            require(len(rows) <= 500, 'query_budget', 'Лимит списка источников — 500', 422)
-            return {'items': [self.public_source(r) for r in rows]}
+            rows = db.execute('SELECT * FROM sources WHERE tenant=? AND id>? ORDER BY id LIMIT ?',
+                              (p['tenant'], after, limit+1)).fetchall()
+        return page_result([self.public_source(r) for r in rows], limit)
 
     @staticmethod
     def public_source(row):
@@ -138,7 +139,7 @@ class Telemetry:
         require(pending <= quota['max_pending'], 'backpressure', 'Очередь заполнена; batch не принят', 429)
         for period, bucket in [('minute', minute), ('day', day)]:
             db.execute('INSERT INTO telemetry_usage VALUES(?,?,?,?,?) ON CONFLICT(tenant,period,bucket) DO UPDATE '
-                       'SET events=events+excluded.events,bytes=bytes+excluded.bytes',
+                       'SET events=telemetry_usage.events+excluded.events,bytes=telemetry_usage.bytes+excluded.bytes',
                        (p['tenant'], period, bucket, events_count, byte_count))
         db.execute('DELETE FROM telemetry_usage WHERE tenant=? AND bucket<?', (p['tenant'], day-86400))
 
@@ -155,7 +156,7 @@ class Telemetry:
                     'stored_events': sum(counts.values()),
                     'oldest_pending_seconds': max(0, round(time.time()-oldest, 2)) if oldest is not None else None,
                     'worker': {k: worker[k] for k in ['last_attempt', 'last_success', 'last_error_code']} if worker else None,
-                    'quotas': self.quotas_in(db, p['tenant']), 'profile': 'local-sqlite',
+                    'quotas': self.quotas_in(db, p['tenant']), 'profile': 'local-'+self.store.storage_profile,
                     'automatic_attempts': 3, 'status': 'degraded' if counts.get('dead', 0) or counts.get('retry', 0) else 'backlog' if counts.get('pending', 0) else 'ok'}
 
     def dead_letters(self, p, after=0, limit=50):

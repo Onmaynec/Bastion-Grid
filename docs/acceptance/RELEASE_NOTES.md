@@ -1,11 +1,11 @@
-## BASTION GRID 0.7.1 — Стабилизация и восстановление выпуска
+## BASTION GRID 0.11.0 — Endpoint Collector Reliability
 
-- Исправлен браузерный сценарий раздела «Уязвимости», открытие карточки и переключение разделов при задержках API.
-- Проверка 12 разделов на свежем синтетическом стенде: заголовки, регрессии действий, ошибки JavaScript и консоли, XSS, мобильная ширина, поздний ответ API.
-- Резервное копирование без изменения источника; запрет перезаписи, проверка целостности, восстановление кейсов, находок и доказательств.
-- CI на Windows/Linux, браузерная проверка Chromium, аудит закреплённых QA-зависимостей и согласованность версии являются обязательными условиями публикации.
-- Архив из проверенного commit, контрольные суммы и release-manifest.json с версией, профилем и SHA commit.
+- AES-256-GCM payload, отдельный ключ, fail-closed, проверенная миграция schema 1 → 2 с сохранением event ID, sequence и состояния повторов.
+- Windows SCM и Linux systemd: явная установка, минимальные привилегии, cooperative stop и ограниченные перезапуски после crash.
+- Локальная диагностика и проверка очереди; подписанный offline update (Ed25519/SHA-256 inventory), staged activation и ручной rollback.
+- Совместимость предыдущей foreground очереди; для службы schema 2 обязательна. Сервер SQLite 5 / PostgreSQL 003 без изменений.
+- CI: Linux/Windows, native service smoke, mTLS encrypted spool, PostgreSQL, Chromium 12 разделов, OIDC, audit и версия.
 
-Обновление: остановите старый сервер, сохраните backup и файл ключей, запустите новую версию без init. Схема 3, 43 операции API. См. docs/runbooks/LOCAL_LAB.md.
+[Настройка collector](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/COLLECTOR_SERVICE.md).
 
-Предварительный релиз локального стенда. Реальное реагирование отключено; формальная приёмка OMEGA не проводилась.
+Лабораторный prerelease: только синтетический loopback heartbeat. Нет production EDR, OS event collection, автоматического rollout, vendor-signed MSI/DEB/RPM, KMS или удалённого исполнения. Не формальная приёмка RFP.

@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 import sys
@@ -22,20 +23,28 @@ class BackupTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript(Path('bastion/schema.sql').read_text(encoding='utf-8'))
 
-    def cli(self, source, destination):
+    def cli(self, source, destination, env=None):
         return subprocess.run([sys.executable, '-m', 'bastion', '--db', str(source),
                                'backup', str(destination)], capture_output=True, text=True,
-                              encoding='utf-8', errors='replace')
+                              encoding='utf-8', errors='replace', env=env)
 
     def test_cli_backup_legacy_without_migrating_source(self):
         self.legacy()
-        self.assertEqual(self.cli(self.path, self.target).returncode, 0)
+        result = self.cli(self.path, self.target)
+        self.assertEqual(result.returncode, 0, result.stderr)
         for path in (self.path, self.target):
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('SELECT MAX(version) FROM schema_version').fetchone()[0], 1)
         self.assertIsNotNone(Store(self.target).migration_backup)
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute('SELECT MAX(version) FROM schema_version').fetchone()[0], 1)
+
+    def test_cli_backup_utf8_on_legacy_console_encoding(self):
+        self.legacy()
+        result = self.cli(self.path,self.target,env=os.environ | {'PYTHONIOENCODING':'cp1252'})
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('Снимок создан',result.stdout)
+        self.assertTrue(self.target.is_file())
 
     def test_cli_backup_does_not_create_missing_database(self):
         self.assertNotEqual(self.cli(self.path, self.target).returncode, 0)
@@ -92,7 +101,8 @@ class BackupTests(unittest.TestCase):
         with store.connect() as db:
             db.execute('BEGIN')
             db.execute('SELECT COUNT(*) FROM objects').fetchone()
-            self.assertEqual(self.cli(self.path,self.target).returncode,0)
+            result = self.cli(self.path,self.target)
+            self.assertEqual(result.returncode,0,result.stderr)
             db.rollback()
         restored=Store(self.target)
         principal=restored.authenticate(key)

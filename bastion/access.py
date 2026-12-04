@@ -5,7 +5,7 @@ import secrets
 import sqlite3
 import time
 
-from .core import Problem, ROLES, canonical, exact_fields, require, text_field, uid
+from .core import page_result, Problem, ROLES, canonical, exact_fields, require, text_field, uid
 from .policy import DEFAULT_POLICY, SENSITIVITY, policy_of, unrestricted
 
 
@@ -22,7 +22,7 @@ def validate_policy(value):
 
 
 def public_identity(row):
-    return {key: row[key] for key in ('id', 'subject', 'role', 'expires', 'revoked', 'version')} | {
+    return {key: row[key] for key in ('id', 'subject', 'role', 'expires', 'revoked', 'version', 'auth_method')} | {
         'policy': json.loads(row['policy']),
         'status': 'revoked' if row['revoked'] else 'expired' if row['expires'] <= time.time() else 'active'}
 
@@ -35,19 +35,22 @@ class AccessControl:
         self.store.authorize(p, 'identity')
         require(unrestricted(p), 'forbidden', 'Управление доступом требует полного scope тенанта', 403)
 
-    def list_identities(self, p):
+    def list_identities(self, p, after='', limit=500):
         self.manage(p)
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
-            rows = db.execute('SELECT * FROM identities WHERE tenant=? ORDER BY subject LIMIT 501', (p['tenant'],)).fetchall()
-        require(len(rows) <= 500, 'query_budget', 'Больше 500 identities: требуется административная выгрузка', 422)
-        return {'items': [public_identity(r) for r in rows]}
+            rows = db.execute('SELECT * FROM identities WHERE tenant=? AND id>? ORDER BY id LIMIT ?',
+                              (p['tenant'], after, limit+1)).fetchall()
+        return page_result([public_identity(r) for r in rows], limit)
 
     def issue(self, p, body):
         self.manage(p)
         exact_fields(body, ['subject', 'role', 'ttl_seconds', 'policy'], ['subject', 'role', 'ttl_seconds', 'policy'])
         subject = text_field(body, 'subject', 100)
-        require(subject == body['subject'], message='Уберите пробелы по краям subject')
+        require(subject == body['subject'] and not subject.startswith('oidc:'), message='Недопустимый subject')
         require(isinstance(body['role'], str) and body['role'] in ROLES)
+        require(p.get('auth_method') != 'oidc' or body['role'] == 'collector', 'forbidden',
+                'В OIDC-профиле можно выпускать только ключи collector', 403)
         ttl = self.ttl(body)
         policy = validate_policy(body['policy'])
         token, object_id = secrets.token_urlsafe(32), uid()
@@ -82,7 +85,7 @@ class AccessControl:
         if row['role'] != 'admin' or row['revoked'] or row['expires'] <= time.time() or not unrestricted(dict(row)):
             return
         others = db.execute("SELECT * FROM identities WHERE tenant=? AND id<>? AND role='admin' "
-                            'AND revoked=0 AND expires>?', (row['tenant'], row['id'], time.time())).fetchall()
+                            'AND revoked=0 AND expires>? AND auth_method=?', (row['tenant'], row['id'], time.time(), row['auth_method'])).fetchall()
         require(any(unrestricted(dict(other)) for other in others), 'last_admin',
                 'Сначала создайте второго администратора с полным scope', 409)
 
@@ -102,6 +105,10 @@ class AccessControl:
         with self.store.tx() as db:
             self.store.live_principal(db, p)
             row = self.target(db, p, object_id, version)
+            require(row['auth_method'] != 'oidc' or operation == 'revoke',
+                    'managed_identity', 'Роль и scope OIDC задаются подписанной политикой', 409)
+            require(p.get('auth_method') != 'oidc' or row['role'] == 'collector' or operation == 'revoke',
+                    'forbidden', 'Лабораторные ключи операторов в OIDC-профиле не управляются', 403)
             if operation == 'revoke' or (operation == 'policy' and not unrestricted({'policy': policy})):
                 self.protect_last_admin(db, row)
             db.execute('DELETE FROM sessions WHERE identity_hash=?', (row['token_hash'],))
@@ -120,17 +127,19 @@ class AccessControl:
                 result |= {'token': token, 'token_display': 'once'}
             return result
 
-    def sessions(self, p):
+    def sessions(self, p, after='', limit=500):
+        require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
         with self.store.connect() as db:
-            rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,i.subject,i.role FROM sessions s '
+            rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,s.auth_method,s.acr,s.auth_time,i.subject,i.role FROM sessions s '
                               'JOIN identities i ON i.token_hash=s.identity_hash WHERE i.tenant=? AND '
-                              'i.revoked=0 AND i.expires>? AND s.expires>? '+
+                              'i.revoked=0 AND i.expires>? AND s.expires>? AND s.id>? '+
+                              "AND (s.auth_method='lab' OR (s.last_seen+s.idle_seconds>? AND EXISTS "
+                              "(SELECT 1 FROM federated_policy f WHERE f.tenant=i.tenant AND f.digest=s.policy_digest AND f.expires>?))) "+
                               ('' if p['role'] == 'admin' and unrestricted(p) else 'AND i.subject=? ')+
-                              'ORDER BY s.created_at DESC LIMIT 501',
-                              (p['tenant'], time.time(), time.time())+
-                              (() if p['role'] == 'admin' and unrestricted(p) else (p['subject'],))).fetchall()
-        require(len(rows) <= 500, 'query_budget', 'Лимит списка сеансов превышен', 422)
-        return {'items': [dict(row) for row in rows]}
+                              'ORDER BY s.id LIMIT ?',
+                              (p['tenant'], time.time(), time.time(), after, time.time(), time.time())+
+                              (() if p['role'] == 'admin' and unrestricted(p) else (p['subject'],))+(limit+1,)).fetchall()
+        return page_result([dict(row) for row in rows], limit)
 
     def end_session(self, p, session_id):
         with self.store.tx() as db:

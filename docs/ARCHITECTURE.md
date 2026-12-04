@@ -1,13 +1,13 @@
 # Архитектура локального контура
 
-Версия 0.7.1 реализует сервер с SQLite-БД и отдельный foreground collector с собственной SQLite-очередью. Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.11.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
     B["Браузер SOC"] --> H["HTTP API · loopback"]
     C["Синтетический collector"] --> H
     H --> A["Сессия, роль, tenant scope"]
-    A --> D["SQLite WAL · транзакции"]
+    A --> D["SQLite WAL / PostgreSQL · транзакции"]
     W["Detection worker"] --> D
     D --> E["Экспорт доказательств"]
     E --> V["Независимый verifier"]
@@ -47,7 +47,7 @@ HTTP-клиенты используют случайные ключи; БД х�
 
 ## Разделение при дальнейшем развитии
 
-Следующий этап вводит PostgreSQL migrations/RLS и корпоративный OIDC. После этого ingestion, analytics и response выделяются в отдельные процессы с workload identities. Перенос UI на TypeScript/React и transport на Go/Rust не должен менять инварианты, проверенные контрактными тестами. Обратная совместимость локальных маршрутов не гарантируется до версии 1.0; целевые пути из RFP будут введены отдельно.
+PostgreSQL migrations/RLS и OIDC lab уже введены. Следующим этапом ingestion, analytics и response выделяются в отдельные процессы с workload identities. Перенос UI на TypeScript/React и transport на Go/Rust не должен менять инварианты, проверенные контрактными тестами. Обратная совместимость локальных маршрутов не гарантируется до версии 1.0; целевые пути из RFP будут введены отдельно.
 
 ## Изменения identity в 0.2.0
 
@@ -75,3 +75,34 @@ Posture использует objects(kind=findings) и текущую схему
 ## Стабилизация в 0.7.1
 
 CLI backup открывает существующий источник read-only, не вызывая миграцию; destination резервируется с O_EXCL, снимок проходит quick_check. При ошибке незавершённый файл удаляется. Миграции используют тот же механизм и прерываются до изменения схемы при невозможности сохранить snapshot. Схема остаётся 3. В UI загрузки привязаны к номеру запроса и текущему сеансу; устаревшие ответы не обновляют DOM. Выпуск запускается только после тестов, проверки QA-зависимостей и браузерного сценария текущего commit в том же workflow.
+
+## Storage Foundation (0.8.0)
+
+- SQLite schema 3 остаётся default. PostgreSQL schema migration 001 отдельно ведёт checksum ledger.
+- Один server/worker process обслуживает один tenant под выделенной LOGIN-ролью. RLS FORCE и private role map на session_user; никаких доверенных HTTP tenant headers или изменяемых tenant GUC. Роль не владеет таблицами и не получает BYPASSRLS/CREATEROLE.
+- Нормализованы identities, sessions (tenant FK), event metadata, detections (tenant FK), source bindings, idempotency, quotas, audit, counters и outbox. Resource documents и canonical evidence JSON остаются текстовыми, чтобы сохранить байтовую семантику, хеши и совместимость.
+- Pool с ограничением числа соединений; snapshot REPEATABLE READ для чтений, advisory transaction lock по tenant для write-транзакций. Между процессами одного tenant сохраняется порядок audit/ACK/worker. Это не проверка throughput или HA.
+- AFTER INSERT audit trigger пишет outbox со ссылкой на audit seq и hash. С v0.10.0 delivery ledger и локальный journal broker добавлены; remote execution отсутствует. Исторический аудит при импорте также образует исторический outbox.
+- Все коллекции получают cursor pagination; findings глобально по приоритету с ограниченным heap, но просмотром всех видимых находок. Межстраничная согласованность не гарантирована при конкурентном изменении данных. Экспорт доказательств целиком использует единый snapshot.
+
+См. [runbook PostgreSQL](runbooks/POSTGRESQL.md).
+
+## Enterprise Identity (0.9.0)
+
+- Опциональный single issuer/confidential client на tenant; PostgreSQL сохраняет отдельный DB login. SQLite schema 4, PG 002. OIDC-процесс закреплён за одним tenant.
+- Временный in-memory flow (5 мин, не более 256) содержит S256 verifier, nonce, state и random browser-bound cookie. Callback одноразовый, только exact loopback, обмен по HTTPS без redirects или ambient proxy. JWT RS256 verifier использует библиотеку PyJWT и только JWKS pinned issuer origin. Проверяются iss, aud/azp, nonce, exp/iat/auth_time, acr и явный sub mapping.
+- Offline Ed25519 policy signature и digest, revision monotonic, expiration, неменяемый issuer/client_id и subject binding. Активация новой версии в одной write-транзакции обновляет роли/scopes, закрывает старые сеансы и пишет audit/outbox. Отозванная identity не восстанавливается автоматически. Rollback содержания — новая подписанная revision.
+- Crypto ID/access/refresh tokens IdP не сохраняются; local session — random HttpOnly SameSite cookie с хешем в БД, CSRF, idle и абсолютным TTL (до 900 сек; также ограничен ID token exp/auth_time/expiry политики). Высокорисковые операции требуют auth_time не старше 300 сек, новый вход max_age=0 + prompt=login. Lab human fallback для федеративного tenant запрещён; collector сохраняет только свой scoped bearer.
+- Это не полноценная промышленная IAM: не реализованы refresh rotation, SCIM, back-channel logout, динамическая доставка политик и публичный TLS transport. IdP обязан гарантировать, что разрешённые acr действительно означают MFA.
+
+## Telemetry Gateway & Outbox (0.10.0)
+
+- Независимый HTTPS/mTLS listener (loopback, tenant-bound), TLS CA + pinned DER fingerprint, одноразовая регистрация, явный отзыв и проверка live identity внутри write transaction. Ключ collector после grant не может обойти шлюз.
+- Registry встроенных версий 1/2, canonical lineage и атомарный batch. Admission ACK не означает broker ACK.
+- SQLite 5 и PG 003 добавляют gateway_collectors, delivery_target и delivery_queue. INSERT triggers создают delivery row вместе с audit/event, исторические записи backfilled; PG сохраняет immutable audit outbox.
+- Claim/lease → отправка вне source tx → ACK compare-and-set. Дедупликация логических сообщений в отдельном SQLite journal. Lease expiration, bounded retry, DLQ/revision; отсутствие брокера не отменяет ранее принятые события.
+- API/консоль показывают только метаданные очереди. Внешний broker, partition ordering, retention, production PKI отсутствуют. Runbook GATEWAY описывает согласованное восстановление.
+
+## Endpoint Collector Reliability (0.11.0)
+
+Schema 2 хранит AES-256-GCM ciphertext payload; AAD связывает sequence с fingerprint endpoint/source/asset. Отдельный 256-bit ключ не хранится в SQLite; счётчики и routing metadata не шифруются. Миграция копирует строки и состояние повторов в новую БД, проверяет и атомарно переключает файл. CLI/lifecycle и updater используют один межпроцессный lock; аварийный выход освобождает его на уровне ОС. Runtime snapshot отделён от данных и не содержит секретов. SCM и systemd запускают тот же цикл heartbeat; без encrypted spool службы не стартуют. Доверенный launcher вне каталога выпусков проверяет подписанный manifest, точный inventory и binding перед загрузкой кода. Активация/rollback меняют указатель только при остановленном collector; очередь остаётся прежней.
