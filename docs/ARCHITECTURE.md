@@ -1,6 +1,6 @@
 # Архитектура локального контура
 
-Версия 0.11.1 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.11.2 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
@@ -110,3 +110,7 @@ Schema 2 хранит AES-256-GCM ciphertext payload; AAD связывает seq
 ## Reliability & Security Hardening (0.11.1)
 
 SQLite 6 / PostgreSQL 004 добавляют SHA-256 envelope; broker ID и audit hash chain прежние. Evidence v2 связывает tenant, sequence и цепочку hash отдельным checkpoint. Чтение выполняет live-проверку principal в снимке; dashboard считает видимые объекты независимо от paging. Presence рассчитывается при чтении: default 60 с, stale после 2 интервалов, offline после 5. Duplicate-only batch не наращивает аудит, но учитывается в отдельном минутном бюджете. Collector изолирует постоянные ошибки в локальном spool.
+
+## Operational Resilience (0.11.2)
+
+Основной HTTP listener loopback использует ограниченные admission slots и token bucket, абсолютный deadline сокета и bounded header parsing. Worker heartbeat хранится в процессе, включая успешные пустые циклы; readiness проверяет актуальность, БД, старую очередь и резерв SQLite, но не раскрывает tenant. При shutdown прерываются сокеты, начатые операции завершают транзакционную границу. Лимит сохранённых событий проверяется после provisional insert в той же write-транзакции (PG — tenant lock), без смены схемы. Отдельная политика reserve для SQLite не является гарантией свободного места после commit. Retention и независимая архивизация остаются отдельными задачами.

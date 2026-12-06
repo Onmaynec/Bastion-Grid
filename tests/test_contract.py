@@ -8,11 +8,15 @@ class ContractTests(unittest.TestCase):
     def test_contract_routes(self):
         contract = json.loads(Path('spec/openapi.json').read_text(encoding='utf-8'))
         self.assertEqual(contract['openapi'], '3.1.0')
-        self.assertEqual(sum(len(ops) for ops in contract['paths'].values()), 48)
-        for ops in contract['paths'].values():
+        self.assertEqual(sum(len(ops) for ops in contract['paths'].values()), 50)
+        for path, ops in contract['paths'].items():
             for op in ops.values():
                 self.assertTrue('200' in op['responses'] or '303' in op['responses'])
-                self.assertIn('401', op['responses'])
+                if path in ('/healthz','/readyz'):
+                    self.assertEqual(op['security'],[])
+                    self.assertIn('503', op['responses'])
+                else:
+                    self.assertIn('401', op['responses'])
         for ref in re.findall(r'"\$ref":\s*"#/components/schemas/([^"/]+)"', json.dumps(contract)):
             self.assertIn(ref, contract['components']['schemas'])
 

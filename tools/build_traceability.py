@@ -70,6 +70,17 @@ PARTIAL['LNX-009']=list(PARTIAL['WIN-009'])
 PARTIAL['WIN-002']=['test_mtls_collector_spool']
 PARTIAL['OPS-009'].extend(['test_spool_migration_preserves_sequence_event_and_retry','test_spool_migration_failure_preserves_original'])
 
+# v0.11.2: local guardrails, not a measured SLO, physical quota or production retention.
+PARTIAL['ING-006'].extend(['test_connection_limit_releases_slot_and_backpressure',
+                           'test_global_rate_budget_and_refill','test_storage_capacity_atomic_batch_and_duplicate'])
+PARTIAL['TEN-005'].append('test_capacity_concurrent_tenant_and_restart')
+PARTIAL['ING-013'].extend(['test_idle_heartbeat_and_worker_failure_recovery',
+                           'test_readiness_storage_queue_and_disk_degradation'])
+PARTIAL['OPS-007']=['test_idle_heartbeat_and_worker_failure_recovery',
+                    'test_worker_stale_and_starting','test_readiness_storage_queue_and_disk_degradation']
+PARTIAL['OPS-012']=['test_disk_guard_does_not_remove_history_or_spend_quota',
+                    'test_storage_capacity_atomic_batch_and_duplicate','test_readiness_storage_queue_and_disk_degradation']
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]

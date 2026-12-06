@@ -44,3 +44,7 @@
 ## Reliability & Security Hardening (0.11.1)
 
 Атомарный bootstrap и локальное recovery защищают от частичной выдачи ключей, но доверяют владельцу БД и ACL. Повторная проверка principal в снимке ограничивает TOCTOU после отзыва. Digest envelope и v2 checkpoint обнаруживают подмену относительно закреплённых hashes, не защищают от привилегированного пересчёта истории. Request budget ограничивает ACK повторы; не заменяет bounded HTTP admission, retention или DDoS-защиту.
+
+## Operational Resilience (0.11.2)
+
+Снижение риска resource exhaustion основной HTTP-службы: фиксированные slots, backlog, общий rate budget, header budget и wall-clock socket deadline. Отказ до чтения запроса best effort, клиент может увидеть закрытие соединения. Deadline не отменяет выполняющийся SQL или уже зафиксированную транзакцию. Probe readiness возвращает только грубые статусы; оператор должен ограничивать доступ loopback. Порог SQLite и cap count не удаляют данные, не заменяют FS quota, резервирование или мониторинг диска PostgreSQL/broker; рост audit и evidence требует отдельной retention-политики.

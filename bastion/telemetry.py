@@ -136,6 +136,7 @@ class Telemetry:
         if not events_count:
             return  # Retransmission of committed events must not consume another admission budget.
         quota = self.quotas_in(db, p['tenant'])
+        self.store.capacity.require_event_capacity(db, p['tenant'])
         now = int(time.time())
         minute, day = now//60*60, now//86400*86400
         usage = {}
@@ -166,6 +167,8 @@ class Telemetry:
             worker = db.execute('SELECT * FROM worker_progress WHERE tenant=?', (p['tenant'],)).fetchone()
             return {'counts': {state: counts.get(state, 0) for state in ['pending', 'retry', 'dead', 'done']},
                     'stored_events': sum(counts.values()),
+                    'capacity': {'max_stored_events': self.store.capacity.max_stored_events,
+                                 'status': 'full' if sum(counts.values()) >= self.store.capacity.max_stored_events else 'available'},
                     'oldest_pending_seconds': max(0, round(time.time()-oldest, 2)) if oldest is not None else None,
                     'worker': {k: worker[k] for k in ['last_attempt', 'last_success', 'last_error_code']} if worker else None,
                     'quotas': self.quotas_in(db, p['tenant']), 'profile': 'local-'+self.store.storage_profile,

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .migrations import migrate
 from .policy import DEFAULT_POLICY, SENSITIVITY, asset_allowed, policy_of, unrestricted
+from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES
 
 ROLES = {
     'admin': {'read', 'asset', 'ingest', 'rule', 'publish', 'case', 'request', 'approve', 'audit', 'identity'},
@@ -81,12 +82,17 @@ def page_result(items, limit, key='id'):
 class Store:
     storage_profile = 'sqlite'
 
-    def __init__(self, path):
+    def __init__(self, path, *, max_stored_events=DEFAULT_MAX_STORED_EVENTS,
+                 min_free_bytes=DEFAULT_MIN_FREE_BYTES):
         self.path = str(path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.capacity = Capacity(path, max_stored_events=max_stored_events, min_free_bytes=min_free_bytes)
+        self.capacity.require_write_space()
+        self._initialized = False
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             self.migration_backup = migrate(db)
+        self._initialized = True
         self._init_components()
 
     def close(self):
@@ -101,7 +107,10 @@ class Store:
         self.posture = Posture(self)
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        # Runtime operations must not silently recreate a missing database.
+        mode = 'rw' if self._initialized else 'rwc'
+        db = sqlite3.connect(Path(self.path).resolve().as_uri()+'?mode='+mode, uri=True,
+                             timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
@@ -120,6 +129,7 @@ class Store:
         db = self._connect()
         try:
             db.execute('BEGIN IMMEDIATE')
+            self.capacity.require_write_space()
             yield db
             db.commit()
         except BaseException:
@@ -489,7 +499,7 @@ class Store:
             db.execute('INSERT INTO detections VALUES(?,?,?,?,?)',
                        (p['tenant'], rule['id'], rule['version'], row['seq'], alert['id']))
 
-    def process(self, limit=100):
+    def process(self, limit=100, *, stop=None):
         require(type(limit) is int and 1 <= limit <= 1000)
         # Select a bounded round-robin slice across tenants. Each effect commits independently.
         with self.connect() as db:
@@ -499,6 +509,8 @@ class Store:
                 "ORDER BY turn,seq LIMIT ?", (time.time(), limit))]
         completed = 0
         for seq in sequence:
+            if stop is not None and stop.is_set():
+                break
             with self.tx() as db:
                 now = time.time()
                 row = db.execute("SELECT * FROM events WHERE seq=? AND processed=0 AND work_state<>'dead' "

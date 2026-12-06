@@ -1,12 +1,10 @@
-## BASTION GRID 0.11.1 — Reliability & Security Hardening
+## BASTION GRID 0.11.2 — Operational Resilience
 
-- IAM: atomic init, изолированные файлы ключей, локальное recovery без обхода OIDC, проверка полномочий в снимке чтения.
-- Telemetry: отдельный бюджет повторов, отсутствие duplicate-only audit flood, корректные ошибки граничных дат.
-- SQLite 6 / PostgreSQL 004: проверка envelope при доставке; сохранены прежние ID и broker receipts. Evidence v2 связывает audit sequence с checkpoint, v1 verifier совместим.
-- Collector: постоянные ошибки изолируются без потери события, исправные записи продолжают доставляться.
-- SOC UI: полные scoped счётчики и последние шесть алертов; presence unknown/online/stale/offline.
-- CLI wheel проверяется отдельно в CI, стабилизирован Chromium smoke и обработка disconnect.
+- Раздельные liveness/readiness, контроль heartbeat worker, БД, возраста очереди и резерва диска (#29).
+- Основной HTTP: ограничение активных соединений, bounded backlog, общий rate budget, абсолютный deadline сокета, лимит заголовков и однозначный Content-Length, безопасное завершение (#30).
+- Первый этап #22: лимит сохранённых событий на tenant (SQLite/PG), атомарный отказ при заполнении, минимальный резерв SQLite. История и legal hold не удаляются.
+- Обновлены CLI, OpenAPI, интерфейс телеметрии и эксплуатационные инструкции. Схемы SQLite 6 / PostgreSQL 004 и совместимость evidence v1/v2 сохранены.
 
-[Список задач](https://github.com/Onmaynec/Bastion-Grid/issues) · [Инструкции Local Lab](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/LOCAL_LAB.md)
+[Руководство эксплуатации](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/OPERATIONS.md) · [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues)
 
-Патч local-lab: предварительно сохраните резервную копию и ключи, остановите старые процессы, примените миграции без повторного init. Не production EDR, не публичный TLS, не распределённая HA-система; запуск действий на конечных узлах отключён.
+Лабораторный prerelease. Остановите старые процессы, сделайте backup, настройте одинаковый storage cap для сервера и gateway; повторное init не требуется. Production TLS, HA/DR, полнофункциональная retention и исполнение действий на устройствах не включены.

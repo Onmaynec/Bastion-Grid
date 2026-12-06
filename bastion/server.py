@@ -3,7 +3,10 @@ import hashlib
 import json
 import logging
 import secrets
+import socket
+from collections import deque
 import threading
+import sys
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,37 +15,127 @@ from urllib.parse import urlsplit, parse_qs
 
 from . import __version__
 from .core import Problem, Store, exact_fields, require, text_field, uid
+from .operations import WorkerMonitor
+from .transport import TokenBucket, HeaderBudget, interrupt_socket, reject_connection
 
 log = logging.getLogger('bastion')
 WEB = Path(__file__).with_name('web')
 
 
 class Server(ThreadingHTTPServer):
-    daemon_threads = True
+    # No unbounded handler creation; non-daemon handlers finish a started transaction
+    # before the application closes the underlying storage.
+    daemon_threads = False
+    request_queue_size = 32
+    allow_reuse_address = not hasattr(socket, 'SO_EXCLUSIVEADDRUSE')
 
-    def __init__(self, address, store, federation=None):
+    def __init__(self, address, store, federation=None, *, max_connections=16,
+                 request_deadline=30, requests_per_second=120, worker_max_age=60,
+                 queue_max_age=300):
         require(address[0] == '127.0.0.1', message='Lab profile привязывается только к 127.0.0.1')
+        require(type(max_connections) is int and 1 <= max_connections <= 128)
+        require(type(request_deadline) in (int, float) and 0.1 <= request_deadline <= 120)
+        require(type(requests_per_second) is int and 1 <= requests_per_second <= 1000)
+        require(type(worker_max_age) in (int, float) and 0 < worker_max_age <= 3600)
+        require(type(queue_max_age) in (int, float) and 0 < queue_max_age <= 86400)
         self.store = store
         self.federation = federation
         self.stop = threading.Event()
-        self.login_attempts = {}
+        self.login_attempts = deque()
         self.login_lock = threading.Lock()
+        self.slots = threading.BoundedSemaphore(max_connections)
+        self.connection_lock = threading.Lock()
+        self.connections = set()
+        self.request_deadline = request_deadline
+        self.admission = TokenBucket(requests_per_second, max(2, 2*requests_per_second))
+        self.monitor = WorkerMonitor(worker_max_age)
+        self.queue_max_age = queue_max_age
+        self.worker = None
         super().__init__(address, Handler)
         self.worker = threading.Thread(target=self.work, daemon=True)
         self.worker.start()
 
+    def server_bind(self):
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def process_request(self, request, address):
+        if not self.admission.take():
+            reject_connection(request, 429, 'connection_rate_limited', uid())
+            self.shutdown_request(request)
+            return
+        with self.connection_lock:
+            admitted = not self.stop.is_set() and self.slots.acquire(blocking=False)
+            if admitted:
+                self.connections.add(request)
+        if not admitted:
+            reject_connection(request, 503, 'server_busy', uid())
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.release_connection(request)
+            raise
+
+    def release_connection(self, request):
+        with self.connection_lock:
+            self.connections.discard(request)
+            self.slots.release()
+
+    def process_request_thread(self, request, address):
+        timer = threading.Timer(self.request_deadline, interrupt_socket, args=(request,))
+        timer.daemon = True
+        try:
+            timer.start()
+            super().process_request_thread(request, address)
+        finally:
+            timer.cancel()
+            self.shutdown_request(request)
+            self.release_connection(request)
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
     def work(self):
-        while not self.stop.wait(0.5):
+        while not self.stop.is_set():
             try:
                 self.store.expire_responses()
-                self.store.process()
+                self.store.process(stop=self.stop)
+                self.monitor.success()
             except Exception:
-                log.exception('Detection worker failed; transaction rolled back')
+                # A persistent fault must not flood the same disk that may be full.
+                if self.monitor.failure():
+                    log.error('Detection worker degraded; transaction rolled back')
+            if self.stop.wait(0.5):
+                break
+
+    def readiness(self):
+        storage, queue = 'unavailable', 'unknown'
+        try:
+            with self.store.connect() as db:
+                # Probe an actual table, not a constant SELECT that can pass on a missing schema.
+                stale = db.execute("SELECT 1 FROM events WHERE processed=0 AND work_state<>'dead' "
+                                   "AND accepted_at<? LIMIT 1", (time.time()-self.queue_max_age,)).fetchone()
+            storage, queue = 'ok', 'stale' if stale else 'ok'
+        except Exception:
+            pass  # Anonymous probe must never reveal SQL, paths, or tenant information.
+        checks = {'storage': storage, 'queue': queue, 'disk': self.store.capacity.disk_state(),
+                  'worker': 'stopped' if self.stop.is_set() or (self.worker is not None and not self.worker.is_alive())
+                  else self.monitor.state()}
+        ready = all(checks[k] == 'ok' for k in ('storage','queue','worker')) and checks['disk'] in ('ok','not_applicable')
+        return {'status': 'ready' if ready else 'not_ready', 'checks': checks}
 
     def server_close(self):
         self.stop.set()
-        self.worker.join(timeout=12)
+        with self.connection_lock:
+            for request in self.connections:
+                interrupt_socket(request)
         super().server_close()
+        if self.worker is not None:
+            self.worker.join()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,7 +146,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(10)
+        self.connection.settimeout(min(10, self.server.request_deadline))
+
+    def parse_request(self):
+        original = self.rfile
+        try:
+            self.rfile = HeaderBudget(original)
+            return super().parse_request()
+        finally:
+            self.rfile = original
 
     def reply(self, status, value, headers=None, content_type='application/json; charset=utf-8'):
         data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
@@ -62,6 +163,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -73,14 +175,17 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header(k, entry)
             self.end_headers()
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except OSError:
             self.close_connection = True
 
     def body(self):
         require(self.headers.get('Content-Type', '').split(';')[0] == 'application/json',
                 'unsupported_media_type', 'Требуется application/json', 415)
-        require(not self.headers.get('Transfer-Encoding'), 'invalid_request')
-        length = int(self.headers.get('Content-Length', '0'))
+        lengths = self.headers.get_all('Content-Length', [])
+        require(not self.headers.get_all('Transfer-Encoding') and len(lengths) == 1, 'invalid_request',
+                'Требуется один Content-Length без Transfer-Encoding')
+        require(lengths[0].isascii() and lengths[0].isdecimal(), 'invalid_request')
+        length = int(lengths[0])
         require(0 < length <= 1048576, 'payload_size', 'Лимит запроса — 1 МиБ', 413)
         raw = self.rfile.read(length)
         require(len(raw) == length, 'invalid_request')
@@ -149,11 +254,11 @@ class Handler(BaseHTTPRequestHandler):
     def rate_limit_login(self):
         with self.server.login_lock:
             now = time.monotonic()
-            attempts = self.server.login_attempts.get(self.client_address[0], [])
-            attempts = [x for x in attempts if now-x < 60]
+            attempts = self.server.login_attempts
+            while attempts and now-attempts[0] >= 60:
+                attempts.popleft()
             require(len(attempts) < 20, 'rate_limited', 'Повторите вход через минуту', 429)
             attempts.append(now)
-            self.server.login_attempts[self.client_address[0]] = attempts
     def login(self, body):
         exact_fields(body, ['token'], ['token'])
         token=text_field(body,'token')
@@ -225,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == 'GET' and path == '/healthz':
                 return self.reply(200, {'status': 'ok', 'version': __version__, 'profile': 'local-lab',
                                         'storage': self.server.store.storage_profile})
+            if self.command == 'GET' and path == '/readyz':
+                readiness = self.server.readiness()
+                return self.reply(200 if readiness['status'] == 'ready' else 503, readiness)
             if path=='/api/v1/oidc/config' and self.command=='GET':
                 return self.reply(200,{'enabled':self.server.federation is not None})
             if path=='/api/v1/oidc/callback' and self.command=='GET':
@@ -338,9 +446,11 @@ class Handler(BaseHTTPRequestHandler):
             headers = {'ETag': f'"{result["version"]}"'} if 'version' in result else {}
             self.reply(200, result, headers)
         except Problem as e:
-            headers = {'Retry-After': '60'} if e.status == 429 else {}
+            headers = {'Retry-After': '60'} if e.status in (429, 503) else {}
             self.reply(e.status, {'error_code': e.code, 'message': e.message, 'request_id': self.request_id,
                                   'trace_id': self.request_id, 'version': __version__}, headers)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
         except (ValueError, TypeError, KeyError, RecursionError):
             self.reply(400, {'error_code': 'invalid_request', 'message': 'Неверный формат запроса',
                              'request_id': self.request_id, 'trace_id': self.request_id, 'version': __version__})
