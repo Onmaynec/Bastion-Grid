@@ -412,6 +412,84 @@ class PostgresTests(unittest.TestCase):
                 finally:
                     server.shutdown();thread.join()
 
+    def test_08_pg_parallel_batches_and_scoped_windows(self):
+        from bastion.core import DETECTION_BATCH
+        from bastion.query import READ_WINDOW
+        from unittest.mock import patch
+        stores = [self.store(0), self.store(1)]
+        principals = [{'tenant':tenant,'subject':'batch-admin','role':'admin'}
+                      for tenant in ('alpha','beta')]
+        results = []
+        for store,p in zip(stores,principals):
+            visible = store.create_asset(p,{'hostname':'batch-visible','os':'Linux','group':'batch-visible'})
+            hidden = store.create_asset(p,{'hostname':'batch-hidden','os':'Linux','group':'batch-hidden'})
+            rule = store.rule(p,{'name':'batch-'+p['tenant'],'field':'event_type',
+                                 'operator':'eq','value':'scalability-fixture'})
+            rule = store.publish(p|{'subject':'batch-reviewer','role':'lead'},rule['id'],rule['version'])
+            events = [{'event_id':f'batch-{n}','source_id':'batch-qa',
+                       'asset_id':hidden['id'] if n<READ_WINDOW+2 else visible['id'],
+                       'event_time':'2026-11-28T00:00:00Z','schema_version':1,
+                       'attributes':{'event_type':'scalability-fixture'}} for n in range(READ_WINDOW+2+DETECTION_BATCH+1)]
+            sequences = []
+            for start in range(0,len(events),100):
+                sequences.extend(store.ingest(p,{'events':events[start:start+100]})['accepted'])
+            results.append((rule, sequences, visible, events[-1]))
+        from contextlib import ExitStack
+        start = threading.Barrier(4)
+        overlap = threading.Barrier(2)
+        reached = [threading.Event(),threading.Event()]
+        def synchronize(index, original):
+            def detect(db,row,**kwargs):
+                # The first detection in each tenant must be able to hold its
+                # write transaction concurrently with the other tenant.
+                if not reached[index].is_set():
+                    reached[index].set()
+                    overlap.wait(timeout=10)
+                return original(db,row,**kwargs)
+            return detect
+        def run(index):
+            start.wait(timeout=10)
+            return stores[index%2].process(limit=1000)
+        with ExitStack() as stack:
+            for index,store in enumerate(stores):
+                stack.enter_context(patch.object(store,'detect_event',side_effect=synchronize(index,store.detect_event)))
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(run,range(4)))
+        self.assertTrue(all(event.is_set() for event in reached))
+        self.assertFalse(overlap.broken)
+        for store,p,(rule,sequences,asset,event) in zip(stores,principals,results):
+            read = p|{'role':'analyst','policy':{'groups':['batch-visible'],'max_sensitivity':'internal','assigned_only':False}}
+            seen = []
+            cursor = 0
+            while cursor is not None:
+                page=store.search(read,{'after':cursor,'event_type':'scalability-fixture','limit':5})
+                seen.extend(e['sequence'] for e in page['items'])
+                cursor=page['next_cursor']
+            self.assertEqual(seen,sequences[READ_WINDOW+2:])
+            alerts={a['id']:a for a in store.list(p,'alerts') if a['rule_id']==rule['id']}
+            ordered=[alerts[row['body']['resource']]['event_seq'] for row in store.list(p,'audit')
+                     if row['body']['action']=='alert.created' and row['body']['resource'] in alerts]
+            self.assertEqual(ordered,sequences)
+            scoped_alerts=store.list(read,'alerts')
+            self.assertEqual({a['event_seq'] for a in scoped_alerts},set(seen))
+            # A failed effect is rolled back to its savepoint without discarding its healthy neighbour.
+            retry_sequences=store.ingest(p,{'events':[event|{'event_id':'batch-poison'},
+                                                     event|{'event_id':'batch-healthy'}]})['accepted']
+            original=store.detect_event
+            def fail(db,row,**kwargs):
+                original(db,row,**kwargs)
+                if row['seq']==retry_sequences[0]:
+                    raise ValueError('synthetic detector failure')
+            with patch.object(store,'detect_event',side_effect=fail):
+                self.assertEqual(store.process(),1)
+            with store.connect() as db:
+                rows=db.execute('SELECT seq,work_state FROM events WHERE tenant=? AND seq IN (?,?) ORDER BY seq',
+                                (p['tenant'],*retry_sequences)).fetchall()
+                self.assertEqual([r['work_state'] for r in rows],['retry','done'])
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM detections WHERE tenant=? AND event_seq=?',
+                                            (p['tenant'],retry_sequences[0])).fetchone()[0],0)
+            self.assertTrue(verify(store.export(p))['valid'])
+
 
 if __name__ == '__main__':
     unittest.main()

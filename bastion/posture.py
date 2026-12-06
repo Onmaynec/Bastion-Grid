@@ -1,6 +1,5 @@
 """Local finding intake and audited remediation; scanner claims are not independently verified."""
 from datetime import date, datetime, timezone
-import json
 import heapq
 import uuid
 import time
@@ -77,14 +76,12 @@ class Posture:
             position = (-int(parts[0]), parts[1])
         with self.store.read(p) as db:
             def visible():
-                for row in db.execute("SELECT body FROM objects WHERE tenant=? AND kind='findings' ORDER BY id", (p['tenant'],)):
-                    obj = json.loads(row['body'])
-                    if not self.store.visible(db, p, 'findings', obj):
-                        continue
-                    asset = self.store.get(db, p, 'assets', obj['asset_id'])
+                today = datetime.now(timezone.utc).date().isoformat()
+                for _, obj, lookup in self.store.scoped_objects(db, p, 'findings'):
+                    asset = lookup('assets', obj['asset_id'])
                     score = SEVERITY[obj['severity']] * asset['criticality']
                     result = obj | {'priority_score': score, 'asset_criticality': asset['criticality'],
-                        'overdue': bool(obj['due_date'] and obj['due_date'] < datetime.now(timezone.utc).date().isoformat()
+                        'overdue': bool(obj['due_date'] and obj['due_date'] < today
                                         and obj['status'] not in ('fixed', 'false_positive', 'accepted'))}
                     if position is None or key(result) > position:
                         yield result

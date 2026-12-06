@@ -1,4 +1,4 @@
-# Матрица реализации 0.11.2
+# Матрица реализации 0.11.3
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -7,7 +7,7 @@
 | IAM-001 | partial_lab | test_oidc_real_code_exchange_and_policy, test_oidc_state_cookie_pkce_replay_and_expiry, test_oidc_invalid_claims_and_signatures, test_oidc_discovery_and_tls |
 | IAM-002 | partial_lab | test_revocation_invalidates_cookie, test_logout_invalidates_session, test_oidc_idle_absolute_and_no_lab_fallback |
 | IAM-003 | partial_lab | test_oidc_privileged_freshness_and_reauth, test_oidc_invalid_claims_and_signatures |
-| IAM-004 | partial_lab | test_asset_group_and_sensitivity_filter, test_assigned_only_cases_and_related_objects, test_oidc_real_code_exchange_and_policy |
+| IAM-004 | partial_lab | test_asset_group_and_sensitivity_filter, test_assigned_only_cases_and_related_objects, test_oidc_real_code_exchange_and_policy, test_nested_scope_windows_match_single_object_checks, test_visibility_uses_one_snapshot_but_not_cross_request_cache |
 | IAM-005 | partial_lab | test_signed_policy_activation_rollback_and_revocation |
 | IAM-006 | partial_lab | test_approval_quorum_and_no_execution, test_self_approval_even_if_role_elevated |
 | IAM-007 | not_implemented |  |
@@ -17,7 +17,7 @@
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another, test_capacity_concurrent_tenant_and_restart |
@@ -78,8 +78,8 @@
 | ING-011 | partial_lab | test_bad_event_time_and_oversize |
 | ING-012 | not_implemented |  |
 | ING-013 | partial_lab | test_health_routes_and_error_contract, test_outbox_http_authorization_and_redaction, test_idle_heartbeat_and_worker_failure_recovery, test_readiness_storage_queue_and_disk_degradation |
-| ING-014 | partial_lab | test_poison_event_does_not_rollback_healthy_event, test_outbox_poison_does_not_block_healthy |
-| ING-015 | partial_lab | test_search_cursor_and_filter, test_search_half_open_timezone_range, test_filtered_cursor_has_no_duplicates |
+| ING-014 | partial_lab | test_poison_event_does_not_rollback_healthy_event, test_outbox_poison_does_not_block_healthy, test_storage_failure_rolls_back_current_batch |
+| ING-015 | partial_lab | test_search_cursor_and_filter, test_search_half_open_timezone_range, test_filtered_cursor_has_no_duplicates, test_search_window_budget_hidden_prefix_and_cursor |
 | ING-016 | not_implemented |  |
 | ING-017 | not_implemented |  |
 | ING-018 | not_implemented |  |
@@ -106,7 +106,7 @@
 | DET-007 | not_implemented |  |
 | DET-008 | not_implemented |  |
 | DET-009 | not_implemented |  |
-| DET-010 | partial_lab | test_detection_restart_exact_logical_effect |
+| DET-010 | partial_lab | test_detection_restart_exact_logical_effect, test_batch_reads_rules_once_and_keeps_order, test_batch_cache_fresh_after_publish_between_commits, test_concurrent_batches_do_not_duplicate_or_reorder |
 | DET-011 | not_implemented |  |
 | DET-012 | not_implemented |  |
 | DET-013 | not_implemented |  |
@@ -160,7 +160,7 @@
 | INT-002 | not_implemented |  |
 | INT-003 | not_implemented |  |
 | INT-004 | not_implemented |  |
-| INT-005 | partial_lab | test_search_cursor_and_filter, test_all_pages_and_scope, test_findings_priority_pages, test_identity_pages |
+| INT-005 | partial_lab | test_search_cursor_and_filter, test_all_pages_and_scope, test_findings_priority_pages, test_identity_pages, test_search_window_budget_hidden_prefix_and_cursor, test_nested_scope_windows_match_single_object_checks |
 | INT-006 | partial_lab | test_error_contract_and_no_stacktrace |
 | INT-007 | not_implemented |  |
 | INT-008 | not_implemented |  |
@@ -504,7 +504,7 @@
 | SAT-010 | not_implemented |  |
 | SCA-001 | not_implemented |  |
 | SCA-002 | not_implemented |  |
-| SCA-003 | partial_lab | test_10000_scoped_reads |
+| SCA-003 | partial_lab | test_10000_scoped_reads, test_batch_reads_rules_once_and_keeps_order, test_search_window_budget_hidden_prefix_and_cursor |
 | SCA-004 | not_implemented |  |
 | SCA-005 | not_implemented |  |
 | SCA-006 | partial_lab | test_csrf, test_cookie_security_and_csp |

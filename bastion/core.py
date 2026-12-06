@@ -15,6 +15,9 @@ from pathlib import Path
 from .migrations import migrate
 from .policy import DEFAULT_POLICY, SENSITIVITY, asset_allowed, policy_of, unrestricted
 from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES
+from .query import READ_WINDOW, reference_window
+
+DETECTION_BATCH = 16
 
 ROLES = {
     'admin': {'read', 'asset', 'ingest', 'rule', 'publish', 'case', 'request', 'approve', 'audit', 'identity'},
@@ -226,25 +229,48 @@ class Store:
                          (tenant, kind, object_id)).fetchone()
         return json.loads(row['body']) if row else None
 
-    def visible(self, db, p, kind, obj):
+    def visible(self, db, p, kind, obj, *, lookup=None):
         if obj is None:
             return False
+        if lookup is None:
+            lookup = lambda target, object_id: self.raw_object(db, p['tenant'], target, object_id)
         if kind == 'assets':
             return asset_allowed(p, obj)
         if kind == 'rules':
             return unrestricted(p)
         if kind in {'events', 'alerts', 'findings'}:
-            asset = self.raw_object(db, p['tenant'], 'assets', obj.get('asset_id'))
+            asset = lookup('assets', obj.get('asset_id'))
             return (asset is not None and asset_allowed(p, asset) and
                     (kind != 'findings' or not policy_of(p)['assigned_only'] or obj.get('owner') == p['subject']))
         if kind == 'cases':
-            alert = self.raw_object(db, p['tenant'], 'alerts', obj.get('alert_id'))
-            return (self.visible(db, p, 'alerts', alert) and
+            alert = lookup('alerts', obj.get('alert_id'))
+            return (self.visible(db, p, 'alerts', alert, lookup=lookup) and
                     (not policy_of(p)['assigned_only'] or obj.get('owner') == p['subject']))
         if kind in {'responses', 'evidence'}:
-            case = self.raw_object(db, p['tenant'], 'cases', obj.get('case_id'))
-            return self.visible(db, p, 'cases', case)
+            case = lookup('cases', obj.get('case_id'))
+            return self.visible(db, p, 'cases', case, lookup=lookup)
         return False
+
+    def scoped_rows(self, db, p, kind, fetch, cursor, key):
+        """Bounded keyset windows; resolve references in the same live read snapshot."""
+        while True:
+            rows = fetch(cursor, READ_WINDOW).fetchall()
+            if not rows:
+                break
+            objects = [json.loads(row['body']) for row in rows]
+            lookup = reference_window(db, p['tenant'], kind, objects)
+            for row, obj in zip(rows, objects):
+                if self.visible(db, p, kind, obj, lookup=lookup):
+                    yield row, obj, lookup
+            if len(rows) < READ_WINDOW:
+                break
+            cursor = rows[-1][key]
+
+    def scoped_objects(self, db, p, kind, after=''):
+        def fetch(cursor, limit):
+            return db.execute('SELECT id,body FROM objects WHERE tenant=? AND kind=? AND id>? '
+                              'ORDER BY id LIMIT ?', (p['tenant'], kind, cursor, limit))
+        return self.scoped_rows(db, p, kind, fetch, after, 'id')
 
     def get(self, db, p, kind, object_id):
         obj = self.raw_object(db, p['tenant'], kind, object_id)
@@ -282,10 +308,7 @@ class Store:
         now = time.time()
         with self.read(p) as db:
             for kind in ('assets', 'alerts', 'cases', 'responses'):
-                for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=?', (p['tenant'], kind)):
-                    obj = json.loads(row[0])
-                    if not self.visible(db, p, kind, obj):
-                        continue
+                for _, obj, _ in self.scoped_objects(db, p, kind):
                     if kind == 'assets':
                         counts['assets'] += 1
                     elif kind == 'alerts':
@@ -317,13 +340,10 @@ class Store:
         with self.read(p) as db:
             items = []
             now = time.time()
-            for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? AND id>? ORDER BY id',
-                                  (p['tenant'], kind, after)):
-                obj = json.loads(row[0])
-                if self.visible(db, p, kind, obj):
-                    items.append(self.asset_presence(obj, now) if kind == 'assets' else obj)
-                    if len(items) > limit:
-                        break
+            for _, obj, _ in self.scoped_objects(db, p, kind, after):
+                items.append(self.asset_presence(obj, now) if kind == 'assets' else obj)
+                if len(items) > limit:
+                    break
         return page_result(items, limit, 'id')
 
     def list(self, p, kind):
@@ -472,13 +492,22 @@ class Store:
                 self.audit(db, p, 'events.accepted', 'batch', {'accepted': len(accepted), 'duplicates': len(duplicates)})
         return {'accepted': accepted, 'duplicates': duplicates, 'durable': True, 'detection_complete': False}
 
-    def detect_event(self, db, row):
+    def detect_event(self, db, row, *, rules_cache=None):
         p = {'tenant': row['tenant'], 'subject': 'detection-worker', 'role': 'admin'}
-        rules = [json.loads(r[0]) for r in db.execute(
-            "SELECT body FROM objects WHERE tenant=? AND kind='rules'", (p['tenant'],))]
+        # The cache is owned by a single write transaction, never by Store or a process.
+        # Publish/ingest/worker share the tenant write lock; a new batch sees new rules.
+        if rules_cache is None:
+            rules_cache = {}
+        if p['tenant'] not in rules_cache:
+            loaded = (json.loads(r[0]) for r in db.execute(
+                "SELECT body FROM objects WHERE tenant=? AND kind='rules' ORDER BY id", (p['tenant'],)))
+            rules_cache[p['tenant']] = [rule for rule in loaded if rule['status'] == 'published']
+        rules = rules_cache[p['tenant']]
+        from .analytics import evaluate
         event = json.loads(row['body'])
         for rule in rules:
-            if rule['status'] != 'published' or not self.matches(rule, event):
+            result = evaluate(rule, event)
+            if not result['matched']:
                 continue
             exists = db.execute('SELECT 1 FROM detections WHERE tenant=? AND rule_id=? '
                                 'AND rule_version=? AND event_seq=?',
@@ -486,9 +515,8 @@ class Store:
             if exists:
                 continue
             if 'conditions' in rule:
-                from .analytics import evaluate
                 explanation = {'match': rule['match'], 'conditions': rule['conditions'],
-                               'results': evaluate(rule, event)['conditions']}
+                               'results': result['conditions']}
             else:
                 explanation = {'field': rule['field'], 'operator': rule['operator'],
                                'expected': rule['value'], 'observed': event['attributes'].get(rule['field'])}
@@ -501,49 +529,61 @@ class Store:
 
     def process(self, limit=100, *, stop=None):
         require(type(limit) is int and 1 <= limit <= 1000)
-        # Select a bounded round-robin slice across tenants. Each effect commits independently.
+        # Snapshot a bounded round-robin plan. Other workers may consume it first;
+        # every batch rechecks pending state under the database's write lock.
+        if stop is not None and stop.is_set():
+            return 0
         with self.connect() as db:
             sequence = [r['seq'] for r in db.execute(
                 "SELECT seq FROM (SELECT seq, ROW_NUMBER() OVER (PARTITION BY tenant ORDER BY seq) AS turn "
                 "FROM events WHERE processed=0 AND work_state<>'dead' AND next_attempt<=?) "
                 "ORDER BY turn,seq LIMIT ?", (time.time(), limit))]
         completed = 0
-        for seq in sequence:
+        for start in range(0, len(sequence), DETECTION_BATCH):
             if stop is not None and stop.is_set():
                 break
+            batch = sequence[start:start+DETECTION_BATCH]
             with self.tx() as db:
                 now = time.time()
-                row = db.execute("SELECT * FROM events WHERE seq=? AND processed=0 AND work_state<>'dead' "
-                                 "AND next_attempt<=?", (seq, now)).fetchone()
-                if row is None:
-                    continue
-                p = {'tenant': row['tenant'], 'subject': 'detection-worker', 'role': 'admin'}
-                db.execute('SAVEPOINT detection')
-                try:
-                    self.detect_event(db, row)
-                except sqlite3.Error:
-                    # Storage failures are not poison telemetry: propagate, keep the item pending.
-                    raise
-                except Exception:
-                    db.execute('ROLLBACK TO detection')
-                    db.execute('RELEASE detection')
-                    attempts = row['attempts']+1
-                    state = 'dead' if attempts >= 3 else 'retry'
-                    db.execute('UPDATE events SET work_state=?,attempts=?,next_attempt=?,error_code=?, '
-                               'work_revision=work_revision+1 WHERE seq=?',
-                               (state, attempts, now+min(60, 2**(attempts-1)), 'detection_error', seq))
-                    db.execute('INSERT INTO worker_progress(tenant,last_attempt,last_error_code) VALUES(?,?,?) '
-                               'ON CONFLICT(tenant) DO UPDATE SET last_attempt=excluded.last_attempt,'
-                               'last_error_code=excluded.last_error_code', (p['tenant'], now, 'detection_error'))
-                    self.audit(db, p, 'telemetry.'+state, str(seq), {'attempts': attempts, 'error_code': 'detection_error'})
-                else:
-                    db.execute('RELEASE detection')
-                    db.execute("UPDATE events SET processed=1,work_state='done',error_code=NULL,"
-                               'attempts=attempts+1,work_revision=work_revision+1 WHERE seq=?', (seq,))
-                    db.execute('INSERT INTO worker_progress VALUES(?,?,?,NULL) ON CONFLICT(tenant) DO UPDATE SET '
-                               'last_attempt=excluded.last_attempt,last_success=excluded.last_success,last_error_code=NULL',
-                               (p['tenant'], now, now))
-                    completed += 1
+                placeholders = ','.join('?' for _ in batch)
+                rows = {r['seq']: r for r in db.execute(
+                    "SELECT * FROM events WHERE seq IN ("+placeholders+") AND processed=0 AND work_state<>'dead' "
+                    "AND next_attempt<=?", (*batch, now))}
+                rules_cache = {}
+                for seq in batch:
+                    if stop is not None and stop.is_set():
+                        break
+                    row = rows.get(seq)
+                    if row is None:
+                        continue
+                    now = time.time()
+                    p = {'tenant': row['tenant'], 'subject': 'detection-worker', 'role': 'admin'}
+                    db.execute('SAVEPOINT detection')
+                    try:
+                        self.detect_event(db, row, rules_cache=rules_cache)
+                    except sqlite3.Error:
+                        # Storage failures are not poison telemetry: propagate, keep the item pending.
+                        raise
+                    except Exception:
+                        db.execute('ROLLBACK TO detection')
+                        db.execute('RELEASE detection')
+                        attempts = row['attempts']+1
+                        state = 'dead' if attempts >= 3 else 'retry'
+                        db.execute('UPDATE events SET work_state=?,attempts=?,next_attempt=?,error_code=?, '
+                                   'work_revision=work_revision+1 WHERE seq=?',
+                                   (state, attempts, now+min(60, 2**(attempts-1)), 'detection_error', seq))
+                        db.execute('INSERT INTO worker_progress(tenant,last_attempt,last_error_code) VALUES(?,?,?) '
+                                   'ON CONFLICT(tenant) DO UPDATE SET last_attempt=excluded.last_attempt,'
+                                   'last_error_code=excluded.last_error_code', (p['tenant'], now, 'detection_error'))
+                        self.audit(db, p, 'telemetry.'+state, str(seq), {'attempts': attempts, 'error_code': 'detection_error'})
+                    else:
+                        db.execute('RELEASE detection')
+                        db.execute("UPDATE events SET processed=1,work_state='done',error_code=NULL,"
+                                   'attempts=attempts+1,work_revision=work_revision+1 WHERE seq=?', (seq,))
+                        db.execute('INSERT INTO worker_progress VALUES(?,?,?,NULL) ON CONFLICT(tenant) DO UPDATE SET '
+                                   'last_attempt=excluded.last_attempt,last_success=excluded.last_success,last_error_code=NULL',
+                                   (p['tenant'], now, now))
+                        completed += 1
         return completed
 
     def search(self, p, body):
@@ -552,9 +592,9 @@ class Store:
         limit = body.get('limit', 50)
         after = body.get('after', 0)
         require(type(limit) is int and 1 <= limit <= 100)
-        require(type(after) is int and after >= 0)
+        require(type(after) is int and 0 <= after <= 9223372036854775807)
         query = 'SELECT seq,body FROM events WHERE tenant=? AND seq>?'
-        params = [p['tenant'], after]
+        params = []
         for key, column in [('event_type', "json_extract(body,'$.attributes.event_type')"),
                             ('outcome', "json_extract(body,'$.attributes.outcome')"),
                             ('source_id', 'source_id'), ('asset_id', "json_extract(body,'$.asset_id')")]:
@@ -572,12 +612,12 @@ class Store:
                 params.append(bounds[key])
         with self.read(p) as db:
             rows = []
-            for row in db.execute(query+' ORDER BY seq', params):
-                event = json.loads(row['body'])
-                if self.visible(db, p, 'events', event):
-                    rows.append(dict(event, sequence=row['seq']))
-                    if len(rows) == limit+1:
-                        break
+            def fetch(cursor, size):
+                return db.execute(query+' ORDER BY seq LIMIT ?', (p['tenant'], cursor, *params, size))
+            for row, event, _ in self.scoped_rows(db, p, 'events', fetch, after, 'seq'):
+                rows.append(dict(event, sequence=row['seq']))
+                if len(rows) == limit+1:
+                    break
         return {'items': rows[:limit], 'next_cursor': rows[limit-1]['sequence'] if len(rows) > limit else None,
                 'order': 'ingest_sequence'}
 
