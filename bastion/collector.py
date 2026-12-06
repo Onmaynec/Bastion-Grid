@@ -249,8 +249,8 @@ class Collector:
             # One local writer owns the send/ack decision, including concurrent CLI instances.
             # Network timeout is bounded; a crash after remote commit keeps the original event ID.
             with self.db() as db:
-                row = db.execute('SELECT * FROM queue ORDER BY seq LIMIT 1').fetchone()
-                if not row or row['blocked'] or row['next_attempt'] > time.time():
+                row = db.execute('SELECT * FROM queue WHERE blocked=0 ORDER BY seq LIMIT 1').fetchone()
+                if not row or row['next_attempt'] > time.time():
                     break
                 status, body, retry = send(self.config, decode_event(row['body'],row['size'],row['seq'],self.config,self.cipher))
                 accepted, duplicates = (body.get('accepted'), body.get('duplicates')) if isinstance(body, dict) else (None, None)
@@ -270,7 +270,8 @@ class Collector:
                 db.execute('UPDATE queue SET attempts=attempts+1,next_attempt=?,blocked=?,code=? WHERE seq=?',
                            (time.time()+delay, int(permanent), status, row['seq']))
                 self.count(db, 'blocked_attempts' if permanent else 'retry_attempts')
-                break
+                if not permanent:
+                    break
         return delivered
 
 

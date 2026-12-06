@@ -133,6 +133,8 @@ class Dispatcher:
                 if payload['tenant_id'] != self.tenant:
                     raise ValueError('tenant')
                 if stream == 'event':
+                    if hashlib.sha256(row['body'].encode()).hexdigest() != row['envelope_digest']:
+                        raise ValueError('event envelope digest mismatch')
                     logical = [payload['source_id'], payload['event_id']]
                     integrity = {'event_digest': row['digest']}
                 else:
@@ -181,8 +183,8 @@ class Dispatcher:
                 result['delivered' if good else 'stale'] += 1
         return result
 
-    def status(self):
-        with self.store.connect() as db:
+    def status(self, p=None):
+        with (self.store.read(p) if p is not None else self.store.connect()) as db:
             rows = db.execute('SELECT stream,state,COUNT(*) AS n FROM delivery_queue WHERE tenant=? GROUP BY stream,state',
                               (self.tenant,)).fetchall()
             counts = {s: dict.fromkeys(('pending','leased','retry','dead','done'), 0) for s in ('event','audit')}

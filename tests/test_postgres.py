@@ -95,6 +95,8 @@ class PostgresTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT stream,state,COUNT(*) FROM bastion.delivery_queue "
                                        "WHERE tenant='upgrade-check' GROUP BY stream,state ORDER BY stream").fetchall(),
                              [('audit','pending',1),('event','pending',1)])
+            self.assertEqual(db.execute("SELECT envelope_digest FROM bastion.events WHERE tenant='upgrade-check'").fetchone()[0],
+                             hashlib.sha256(b'{}').hexdigest())
 
     def test_01_migrations_and_role_rejection(self):
         from bastion.pg_admin import migrate, bind

@@ -1,9 +1,21 @@
 [project]
 name = "bastion-grid"
-version = "0.11.0"
+version = "0.11.1"
 description = "Локальный инженерный стенд BASTION GRID"
 requires-python = ">=3.12"
 dependencies = []
 
 [tool.ruff]
 line-length = 110
+
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["bastion", "bastion.*", "tools"]
+namespaces = true
+
+[tool.setuptools.package-data]
+bastion = ["schema.sql", "postgres_migrations/*.sql", "web/*"]

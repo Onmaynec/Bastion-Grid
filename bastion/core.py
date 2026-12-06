@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import heapq
 import json
 import secrets
 import sqlite3
@@ -127,6 +128,14 @@ class Store:
         finally:
             db.close()
 
+    @contextmanager
+    def read(self, p):
+        """Проверка полномочий и чтение в одном снимке хранилища."""
+        with self.connect() as db:
+            db.execute('BEGIN')
+            self.live_principal(db, p)
+            yield db
+
     def identity(self, tenant, subject, role, lifetime=86400):
         require(role in ROLES and not subject.startswith('oidc:'))
         token = secrets.token_urlsafe(32)
@@ -243,27 +252,66 @@ class Store:
         return dict(id=uid(), tenant_id=p['tenant'], version=1, created_at=utc(),
                     created_by=p['subject'], **fields)
 
+    @staticmethod
+    def asset_presence(asset, now):
+        result = dict(asset)
+        interval = asset.get('heartbeat_interval_seconds', 60)
+        result['heartbeat_interval_seconds'] = interval
+        last_seen = asset.get('last_seen')
+        if not last_seen:
+            result['presence'] = 'unknown'
+        else:
+            age = max(0, now - datetime.fromisoformat(last_seen.replace('Z', '+00:00')).timestamp())
+            result['presence'] = 'offline' if age >= 5*interval else 'stale' if age >= 2*interval else 'online'
+        return result
+
+    def overview(self, p):
+        self.authorize(p, 'read')
+        counts = dict(assets=0, alerts=0, open_cases=0, pending_responses=0)
+        recent = []
+        now = time.time()
+        with self.read(p) as db:
+            for kind in ('assets', 'alerts', 'cases', 'responses'):
+                for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=?', (p['tenant'], kind)):
+                    obj = json.loads(row[0])
+                    if not self.visible(db, p, kind, obj):
+                        continue
+                    if kind == 'assets':
+                        counts['assets'] += 1
+                    elif kind == 'alerts':
+                        counts['alerts'] += 1
+                        item = (obj['created_at'], obj['id'], obj)
+                        if len(recent) < 6:
+                            heapq.heappush(recent, item)
+                        elif item[:2] > recent[0][:2]:
+                            heapq.heapreplace(recent, item)
+                    elif kind == 'cases' and obj['status'] != 'CLOSED':
+                        counts['open_cases'] += 1
+                    elif kind == 'responses' and obj['status'] == 'PENDING_APPROVAL' and obj['expires_at'] > now:
+                        counts['pending_responses'] += 1
+        return {'counts': counts, 'recent_alerts': [item[2] for item in sorted(recent, reverse=True)]}
+
     def collection(self, p, kind, after=None, limit=500):
         self.authorize(p, 'audit' if kind == 'audit' else 'read')
         require(type(limit) is int and 1 <= limit <= 500)
         if kind == 'audit':
             after = 0 if after is None else after
             require(type(after) is int and 0 <= after <= 9223372036854775807)
-            with self.connect() as db:
+            with self.read(p) as db:
                 rows = db.execute('SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? AND seq>? '
                                   'ORDER BY seq LIMIT ?', (p['tenant'], after, limit+1))
                 items = [dict(r) | {'body': json.loads(r['body'])} for r in rows]
             return page_result(items, limit, 'seq')
         after = '' if after is None else after
         require(isinstance(after, str) and len(after) <= 200)
-        with self.connect() as db:
-            db.execute('BEGIN')
+        with self.read(p) as db:
             items = []
+            now = time.time()
             for row in db.execute('SELECT body FROM objects WHERE tenant=? AND kind=? AND id>? ORDER BY id',
                                   (p['tenant'], kind, after)):
                 obj = json.loads(row[0])
                 if self.visible(db, p, kind, obj):
-                    items.append(obj)
+                    items.append(self.asset_presence(obj, now) if kind == 'assets' else obj)
                     if len(items) > limit:
                         break
         return page_result(items, limit, 'id')
@@ -280,17 +328,20 @@ class Store:
 
     def create_asset(self, p, body):
         self.authorize(p, 'asset')
-        exact_fields(body, ['hostname', 'os', 'owner', 'criticality', 'group', 'sensitivity'], ['hostname', 'os'])
+        exact_fields(body, ['hostname', 'os', 'owner', 'criticality', 'group', 'sensitivity', 'heartbeat_interval_seconds'], ['hostname', 'os'])
         name, os_name = text_field(body, 'hostname'), text_field(body, 'os')
         criticality = body.get('criticality', 3)
         require(type(criticality) is int and 1 <= criticality <= 5)
         for k in ('owner', 'group'):
             if k in body:
                 text_field(body, k)
+        interval = body.get('heartbeat_interval_seconds', 60)
+        require(type(interval) is int and 5 <= interval <= 3600)
         sensitivity = body.get('sensitivity', 'internal')
         require(sensitivity in SENSITIVITY)
         asset = self.base(p, sensitivity=sensitivity, hostname=name, os=os_name, owner=body.get('owner', ''),
-                          group=body.get('group', 'lab'), criticality=criticality, presence='unknown')
+                          group=body.get('group', 'lab'), criticality=criticality, presence='unknown',
+                          heartbeat_interval_seconds=interval)
         require(asset_allowed(p, asset), 'forbidden', 'Актив вне разрешённого scope', 403)
         with self.tx() as db:
             self.live_principal(db, p)
@@ -332,7 +383,7 @@ class Store:
         fixtures = body['fixtures']
         require(isinstance(fixtures, list) and 1 <= len(fixtures) <= 100)
         require(len(canonical(body).encode()) <= 65536, 'payload_size', 'Лимит fixtures — 64 КиБ', 413)
-        with self.connect() as db:
+        with self.read(p) as db:
             rule = self.get(db, p, 'rules', object_id)
         results = []
         for i, fixture in enumerate(fixtures):
@@ -358,8 +409,7 @@ class Store:
 
     def replay(self, p, object_id):
         self.authorize(p, 'read')
-        with self.connect() as db:
-            db.execute('BEGIN')
+        with self.read(p) as db:
             rule = self.get(db, p, 'rules', object_id)
             rows = db.execute('SELECT seq,body FROM events WHERE tenant=? ORDER BY seq LIMIT 10001',
                               (p['tenant'],)).fetchall()
@@ -377,17 +427,14 @@ class Store:
         for e in events:
             from .event_schema import validate
             validate(e)
-            try:
-                stamp = datetime.fromisoformat(e['event_time'].replace('Z', '+00:00'))
-                require(stamp.tzinfo is not None)
-                event_time = stamp.astimezone(timezone.utc).isoformat(timespec='microseconds')
-            except (ValueError, TypeError):
-                raise Problem(400, 'invalid_time', 'Требуется ISO 8601 с часовым поясом')
+            from .analytics import timestamp
+            event_time = timestamp(e['event_time'])
             normalized.append((e, event_time))
         accepted, duplicates = [], []
         accepted_bytes = 0
         with self.tx() as db:
             self.live_principal(db, p)
+            self.telemetry.reserve_request(db, p)
             for e, event_time in normalized:
                 self.telemetry.check_source(db, p, e)
                 asset = self.get(db, p, 'assets', e['asset_id'])
@@ -402,16 +449,17 @@ class Store:
                 event = dict(e, tenant_id=p['tenant'], ingest_time=utc(), event_time=event_time,
                              parser_version=f"canonical-v{e['schema_version']}", classification=asset.get('sensitivity', 'internal'), trace_id=uid(),
                              origin={'identity_id': p.get('id'), 'mode': 'mtls' if p.get('gateway_fingerprint') else 'collector' if p['role']=='collector' else 'admin-injection'})
-                cur = db.execute('INSERT INTO events(tenant,source_id,event_id,event_time,body,digest,accepted_at) '
-                                 'VALUES(?,?,?,?,?,?,?)', (p['tenant'], e['source_id'], e['event_id'],
-                                                        event_time, canonical(event), fingerprint, time.time()))
+                cur = db.execute('INSERT INTO events(tenant,source_id,event_id,event_time,body,digest,accepted_at,envelope_digest) '
+                                 'VALUES(?,?,?,?,?,?,?,?)', (p['tenant'], e['source_id'], e['event_id'],
+                                                        event_time, canonical(event), fingerprint, time.time(), digest(event)))
                 accepted.append(cur.lastrowid)
                 accepted_bytes += len(canonical(e).encode())
                 self.telemetry.accepted_source(db, p, e['source_id'])
                 asset.update(last_seen=event['ingest_time'], presence='online', version=asset['version']+1)
                 self.put(db, p, 'assets', asset, 'asset.heartbeat')
             self.telemetry.reserve(db, p, len(accepted), accepted_bytes)
-            self.audit(db, p, 'events.accepted', 'batch', {'accepted': len(accepted), 'duplicates': len(duplicates)})
+            if accepted:
+                self.audit(db, p, 'events.accepted', 'batch', {'accepted': len(accepted), 'duplicates': len(duplicates)})
         return {'accepted': accepted, 'duplicates': duplicates, 'durable': True, 'detection_complete': False}
 
     def detect_event(self, db, row):
@@ -510,7 +558,7 @@ class Store:
             if key in bounds:
                 query += f' AND event_time{op}?'
                 params.append(bounds[key])
-        with self.connect() as db:
+        with self.read(p) as db:
             rows = []
             for row in db.execute(query+' ORDER BY seq', params):
                 event = json.loads(row['body'])
@@ -654,15 +702,23 @@ class Store:
     def export(self, p):
         self.authorize(p, 'audit')
         # One SQLite snapshot: objects and audit must describe the same committed state.
-        with self.connect() as db:
-            db.execute('BEGIN')
+        with self.read(p) as db:
             evidence = [json.loads(r[0]) for r in db.execute(
                 "SELECT body FROM objects WHERE tenant=? AND kind='evidence' ORDER BY id", (p['tenant'],))]
             audit = [dict(r) | {'body': json.loads(r['body'])} for r in db.execute(
                 'SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? ORDER BY seq', (p['tenant'],))]
-        return {'format': 'bastion-evidence-v1', 'tenant_id': p['tenant'], 'evidence': evidence,
-                'audit': audit, 'checkpoint': audit[-1]['hash'] if audit else ZERO,
+        return {'format': 'bastion-evidence-v2', 'tenant_id': p['tenant'], 'evidence': evidence,
+                'audit': audit, 'checkpoint': evidence_checkpoint(p['tenant'], audit),
                 'signature': None, 'trust': 'unanchored-local-hash-chain'}
+
+
+def evidence_checkpoint(tenant, audit):
+    """v2: отдельно связывает tenant, sequence и цепочку существующих хешей."""
+    h = hashlib.sha256()
+    h.update(canonical(['bastion-evidence-v2', tenant]).encode() + b'\n')
+    for entry in audit:
+        h.update(canonical([entry['seq'], entry['hash']]).encode() + b'\n')
+    return h.hexdigest()
 
 
 def verify(bundle, expected_checkpoint=None):
@@ -676,7 +732,7 @@ def verify(bundle, expected_checkpoint=None):
 
 
 def _verify(bundle, expected_checkpoint):
-    require(isinstance(bundle, dict) and bundle.get('format') == 'bastion-evidence-v1', 'invalid_bundle')
+    require(isinstance(bundle, dict) and bundle.get('format') in ('bastion-evidence-v1', 'bastion-evidence-v2'), 'invalid_bundle')
     require(isinstance(bundle['tenant_id'], str) and bool(bundle['tenant_id']), 'invalid_bundle')
     require(isinstance(bundle['audit'], list) and isinstance(bundle['evidence'], list), 'invalid_bundle')
     require(bundle.get('signature') is None and bundle.get('trust') == 'unanchored-local-hash-chain', 'invalid_bundle')
@@ -701,9 +757,11 @@ def _verify(bundle, expected_checkpoint):
         if body['action'] == 'evidence.acquired':
             require(body['resource'] not in acquisitions, 'integrity_error')
             acquisitions[body['resource']] = hash_value(body['details']['body_sha256'])
-    require(hmac.compare_digest(previous, checkpoint), 'integrity_error')
+    actual_checkpoint = (evidence_checkpoint(bundle['tenant_id'], bundle['audit'])
+                         if bundle['format'] == 'bastion-evidence-v2' else previous)
+    require(hmac.compare_digest(actual_checkpoint, checkpoint), 'integrity_error')
     if expected_checkpoint is not None:
-        require(hmac.compare_digest(previous, expected_checkpoint), 'checkpoint_mismatch')
+        require(hmac.compare_digest(actual_checkpoint, expected_checkpoint), 'checkpoint_mismatch')
     actual_ids = [obj['id'] for obj in bundle['evidence']]
     require(all(isinstance(i, str) for i in actual_ids), 'invalid_bundle')
     require(len(actual_ids) == len(set(actual_ids)) and set(actual_ids) == set(acquisitions), 'missing_evidence')

@@ -57,21 +57,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, value, headers=None, content_type='application/json; charset=utf-8'):
         data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
-        self.send_response(status)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
-                         "img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.send_header('X-Frame-Options', 'DENY')
-        self.send_header('X-Request-ID', self.request_id)
-        for k, v in (headers or {}).items():
-            for entry in (v if isinstance(v,tuple) else (v,)):
-                self.send_header(k, entry)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
+                             "img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('X-Request-ID', self.request_id)
+            for k, v in (headers or {}).items():
+                for entry in (v if isinstance(v,tuple) else (v,)):
+                    self.send_header(k, entry)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
 
     def body(self):
         require(self.headers.get('Content-Type', '').split(';')[0] == 'application/json',
@@ -258,7 +261,9 @@ class Handler(BaseHTTPRequestHandler):
             require(parts[:2] == ['api', 'v1'], 'not_found', 'Маршрут не найден', 404)
             tail = parts[2:]
             result = None
-            if tail == ['telemetry', 'sources'] and self.command == 'GET':
+            if tail == ['overview'] and self.command == 'GET':
+                result = s.overview(p)
+            elif tail == ['telemetry', 'sources'] and self.command == 'GET':
                 result = s.telemetry.sources(p, *self.collection_query())
             elif tail == ['telemetry', 'sources'] and self.command == 'POST':
                 result = s.telemetry.create_source(p, body)
@@ -267,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             elif tail == ['telemetry', 'outbox'] and self.command == 'GET':
                 from .outbox import Dispatcher
                 s.authorize(p, 'audit')
-                result = Dispatcher(s,p['tenant']).status()
+                result = Dispatcher(s,p['tenant']).status(p)
             elif tail == ['telemetry', 'health'] and self.command == 'GET':
                 result = s.telemetry.health(p)
             elif tail == ['telemetry', 'quotas'] and self.command == 'GET':

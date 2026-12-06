@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from contextlib import closing
 
-from .core import ZERO, Problem, canonical, verify
+from .core import Problem, canonical, verify, evidence_checkpoint
 from .migrations import CURRENT_SCHEMA
 from .postgres import PostgresStore
 
@@ -17,7 +17,7 @@ TABLES = {
     'sessions': 'token_hash identity_hash csrf expires id created_at last_seen auth_method acr auth_time idle_seconds policy_digest',
     'federated_policy': 'tenant issuer client_id revision digest expires',
     'objects': 'tenant kind id version body',
-    'events': 'seq tenant source_id event_id event_time body digest processed work_state attempts next_attempt error_code work_revision accepted_at',
+    'events': 'seq tenant source_id event_id event_time body digest processed work_state attempts next_attempt error_code work_revision accepted_at envelope_digest',
     'audit': 'seq tenant body prev_hash hash',
     'idempotency': 'tenant subject operation key digest object_id',
     'detections': 'tenant rule_id rule_version event_seq alert_id',
@@ -39,7 +39,7 @@ def read_rows(db, table, tenant, sqlite_source):
             return []  # Schema 3 has no federation.
         # Only known optional columns introduced in schema 4 may be defaulted.
         defaults = {'auth_method': "'lab'", 'oidc_issuer':'NULL', 'oidc_sub':'NULL',
-                    'acr':'NULL','auth_time':'NULL','idle_seconds':'NULL','policy_digest':'NULL'}
+                    'acr':'NULL','auth_time':'NULL','idle_seconds':'NULL','policy_digest':'NULL','envelope_digest':'NULL'}
         selected = ','.join('s.'+c if c in existing else defaults[c] for c in cols)
     else:
         selected = ','.join('s.'+c for c in cols)
@@ -48,7 +48,16 @@ def read_rows(db, table, tenant, sqlite_source):
     else:
         statement = f'SELECT {selected} FROM {table} s WHERE s.tenant=?'
     # Compare canonical values not DB specific text rendering or collation.
-    return [tuple(row[i] for i in range(len(cols))) for row in db.execute(statement, (tenant,))]
+    rows = [tuple(row[i] for i in range(len(cols))) for row in db.execute(statement, (tenant,))]
+    if sqlite_source and table == 'events':
+        checked = []
+        for row in rows:
+            expected = hashlib.sha256(row[cols.index('body')].encode()).hexdigest()
+            if 'envelope_digest' in existing and row[-1] != expected:
+                raise ValueError('Event envelope integrity mismatch')
+            checked.append((*row[:-1], expected))
+        rows = checked
+    return rows
 
 
 def fingerprint(rows):
@@ -63,8 +72,8 @@ def validate_evidence(db, tenant):
         'SELECT seq,body,prev_hash,hash FROM audit WHERE tenant=? ORDER BY seq', (tenant,))]
     evidence = [json.loads(r[0]) for r in db.execute(
         "SELECT body FROM objects WHERE tenant=? AND kind='evidence' ORDER BY id", (tenant,))]
-    checkpoint = audit[-1]['hash'] if audit else ZERO
-    verify({'format':'bastion-evidence-v1','tenant_id':tenant,'checkpoint':checkpoint,'audit':audit,
+    checkpoint = evidence_checkpoint(tenant, audit)
+    verify({'format':'bastion-evidence-v2','tenant_id':tenant,'checkpoint':checkpoint,'audit':audit,
             'evidence':evidence,'signature':None,'trust':'unanchored-local-hash-chain'})
     return checkpoint
 
@@ -76,8 +85,8 @@ def import_tenant(source_path, store):
         if source.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or source.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('SQLite integrity check failed')
         source_schema = source.execute('SELECT MAX(version) FROM schema_version').fetchone()[0]
-        if source_schema not in (3, 4, CURRENT_SCHEMA):
-            raise ValueError('Upgrade SQLite to schema 3, 4 or 5 before importing')
+        if source_schema not in (3, 4, 5, CURRENT_SCHEMA):
+            raise ValueError('Upgrade SQLite to schema 3, 4, 5 or 6 before importing')
         if not source.execute('SELECT 1 FROM identities WHERE tenant=?', (tenant,)).fetchone():
             raise ValueError('Source tenant not found')
         checkpoint = validate_evidence(source, tenant)

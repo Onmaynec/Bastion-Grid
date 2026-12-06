@@ -8,3 +8,6 @@ coverage/
 collector-token.txt
 oidc-signing-private.pem
 oidc-policy.signed.json
+build/
+dist/
+*.egg-info/

@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from contextlib import nullcontext
 from unittest.mock import patch
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from bastion.core import Store
 from bastion.server import Server
 
@@ -123,7 +123,7 @@ def verify_ui(args, directory, output):
                 page.locator('#f-document').fill(document)
                 page.locator('#submit-modal').click()
                 page.locator('#modal').wait_for(state='hidden')
-                assert page.locator('#content tbody tr').count()==1
+                expect(page.locator('#content tbody tr')).to_have_count(1)
                 page.locator('[data-action="finding-workflow"]').click()
                 page.locator('#f-status').select_option('remediation_planned')
                 page.locator('#f-owner').fill('analyst')
@@ -215,7 +215,7 @@ def verify_ui(args, directory, output):
                 assert page.locator('#content tbody tr').count()==50
                 page.locator('[data-action="more-events"]').click()
                 page.locator('[data-action="more-events"]').wait_for(state='hidden')
-                assert page.locator('#content tbody tr').count()==55
+                expect(page.locator('#content tbody tr')).to_have_count(55)
                 page.screenshot(path=str(output/'search.png'), full_page=True)
                 page.locator('[data-page="rules"]').click()
                 page.locator('[data-action="new-rule"]').click()
@@ -283,11 +283,12 @@ def verify_ui(args, directory, output):
                 assert page.locator('#content tbody tr').count()==500
                 more.click()
                 more.wait_for(state='hidden')
-                assert page.locator('#content tbody tr').count()==expected
+                expect(page.locator('#content tbody tr')).to_have_count(expected)
                 page.screenshot(path=str(output/'collection-pagination.png'),full_page=False)
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.locator('[data-page="overview"]').click()
                 page.locator('.stats').wait_for()
+                expect(page.locator('.number').first).to_have_text(str(expected))
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 page.screenshot(path=str(output/'mobile.png'), full_page=True)
                 page.locator('#logout').click()

@@ -38,7 +38,7 @@ class AccessControl:
     def list_identities(self, p, after='', limit=500):
         self.manage(p)
         require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
-        with self.store.connect() as db:
+        with self.store.read(p) as db:
             rows = db.execute('SELECT * FROM identities WHERE tenant=? AND id>? ORDER BY id LIMIT ?',
                               (p['tenant'], after, limit+1)).fetchall()
         return page_result([public_identity(r) for r in rows], limit)
@@ -129,7 +129,7 @@ class AccessControl:
 
     def sessions(self, p, after='', limit=500):
         require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
-        with self.store.connect() as db:
+        with self.store.read(p) as db:
             rows = db.execute('SELECT s.id,s.created_at,s.last_seen,s.expires,s.auth_method,s.acr,s.auth_time,i.subject,i.role FROM sessions s '
                               'JOIN identities i ON i.token_hash=s.identity_hash WHERE i.tenant=? AND '
                               'i.revoked=0 AND i.expires>? AND s.expires>? AND s.id>? '+

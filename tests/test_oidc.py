@@ -285,7 +285,8 @@ class OIDCTests(unittest.TestCase):
             db.execute('DROP TRIGGER audit_delivery')
             for table in ('delivery_queue','delivery_target','gateway_collectors'):
                 db.execute('DROP TABLE '+table)
-            db.execute('DELETE FROM schema_version WHERE version=5')
+            db.execute('ALTER TABLE events DROP COLUMN envelope_digest')
+            db.execute('DELETE FROM schema_version WHERE version>=5')
             db.execute('DROP INDEX identities_oidc_subject')
             for field in ('auth_method','oidc_issuer','oidc_sub'):
                 db.execute('ALTER TABLE identities DROP COLUMN '+field)
@@ -294,7 +295,7 @@ class OIDCTests(unittest.TestCase):
             db.execute('DROP TABLE federated_policy')
             db.execute('DELETE FROM schema_version WHERE version=4')
         upgraded=Store(dbpath)
-        self.assertIn('.pre-v5-',upgraded.migration_backup)
+        self.assertIn('.pre-v6-',upgraded.migration_backup)
         self.assertEqual(upgraded.authenticate(token)['auth_method'],'lab')
         with upgraded.connect() as db:
             session=db.execute('SELECT * FROM sessions WHERE id=?',('legacy-session',)).fetchone()

@@ -1,6 +1,6 @@
 # Архитектура локального контура
 
-Версия 0.11.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.11.1 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
@@ -106,3 +106,7 @@ CLI backup открывает существующий источник read-onl
 ## Endpoint Collector Reliability (0.11.0)
 
 Schema 2 хранит AES-256-GCM ciphertext payload; AAD связывает sequence с fingerprint endpoint/source/asset. Отдельный 256-bit ключ не хранится в SQLite; счётчики и routing metadata не шифруются. Миграция копирует строки и состояние повторов в новую БД, проверяет и атомарно переключает файл. CLI/lifecycle и updater используют один межпроцессный lock; аварийный выход освобождает его на уровне ОС. Runtime snapshot отделён от данных и не содержит секретов. SCM и systemd запускают тот же цикл heartbeat; без encrypted spool службы не стартуют. Доверенный launcher вне каталога выпусков проверяет подписанный manifest, точный inventory и binding перед загрузкой кода. Активация/rollback меняют указатель только при остановленном collector; очередь остаётся прежней.
+
+## Reliability & Security Hardening (0.11.1)
+
+SQLite 6 / PostgreSQL 004 добавляют SHA-256 envelope; broker ID и audit hash chain прежние. Evidence v2 связывает tenant, sequence и цепочку hash отдельным checkpoint. Чтение выполняет live-проверку principal в снимке; dashboard считает видимые объекты независимо от paging. Presence рассчитывается при чтении: default 60 с, stale после 2 интервалов, offline после 5. Duplicate-only batch не наращивает аудит, но учитывается в отдельном минутном бюджете. Collector изолирует постоянные ошибки в локальном spool.

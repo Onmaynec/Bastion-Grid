@@ -6,6 +6,7 @@ import time
 from .core import page_result, Problem, canonical, exact_fields, require, text_field, uid, utc
 
 DEFAULT_QUOTAS = {'max_events_per_minute': 10000, 'max_bytes_per_day': 1073741824, 'max_pending': 10000}
+MAX_REQUESTS_PER_MINUTE = 10000
 QUOTA_LIMITS = {'max_events_per_minute': (1, 1000000), 'max_bytes_per_day': (1024, 107374182400),
                 'max_pending': (1, 1000000)}
 
@@ -23,7 +24,7 @@ class Telemetry:
     def sources(self, p, after='', limit=500):
         self.read_guard(p)
         require(isinstance(after, str) and len(after) <= 200 and type(limit) is int and 1 <= limit <= 500)
-        with self.store.connect() as db:
+        with self.store.read(p) as db:
             rows = db.execute('SELECT * FROM sources WHERE tenant=? AND id>? ORDER BY id LIMIT ?',
                               (p['tenant'], after, limit+1)).fetchall()
         return page_result([self.public_source(r) for r in rows], limit)
@@ -100,7 +101,7 @@ class Telemetry:
 
     def quotas(self, p):
         self.read_guard(p)
-        with self.store.connect() as db:
+        with self.store.read(p) as db:
             return self.quotas_in(db, p['tenant'])
 
     def set_quotas(self, p, body, version):
@@ -118,6 +119,18 @@ class Telemetry:
                        (p['tenant'], body['max_events_per_minute'], body['max_bytes_per_day'], body['max_pending'], version+1))
             self.store.audit(db, p, 'telemetry.quotas_changed', p['tenant'], body | {'version': version+1})
             return body | {'version': version+1}
+
+    def reserve_request(self, db, p):
+        """Отдельный лимит принятых batch, включая повторы; новых событий не списывает."""
+        minute = int(time.time())//60*60
+        row = db.execute("SELECT events FROM telemetry_usage WHERE tenant=? AND period='requests-minute' AND bucket=?",
+                         (p['tenant'], minute)).fetchone()
+        require(row is None or row['events'] < MAX_REQUESTS_PER_MINUTE,
+                'rate_limited', 'Минутная квота запросов исчерпана', 429)
+        db.execute("INSERT INTO telemetry_usage VALUES(?,'requests-minute',?,1,0) ON CONFLICT(tenant,period,bucket) "
+                   "DO UPDATE SET events=telemetry_usage.events+1", (p['tenant'], minute))
+        db.execute("DELETE FROM telemetry_usage WHERE tenant=? AND period='requests-minute' AND bucket<?",
+                   (p['tenant'], minute-60))
 
     def reserve(self, db, p, events_count, byte_count):
         if not events_count:
@@ -145,8 +158,7 @@ class Telemetry:
 
     def health(self, p):
         self.read_guard(p)
-        with self.store.connect() as db:
-            db.execute('BEGIN')
+        with self.store.read(p) as db:
             counts = {r['work_state']: r['n'] for r in db.execute(
                 'SELECT work_state,COUNT(*) AS n FROM events WHERE tenant=? GROUP BY work_state', (p['tenant'],))}
             oldest = db.execute("SELECT MIN(accepted_at) FROM events WHERE tenant=? AND processed=0 AND work_state<>'dead'",
@@ -162,7 +174,7 @@ class Telemetry:
     def dead_letters(self, p, after=0, limit=50):
         self.read_guard(p)
         require(type(after) is int and after >= 0 and type(limit) is int and 1 <= limit <= 100)
-        with self.store.connect() as db:
+        with self.store.read(p) as db:
             rows = db.execute("SELECT seq,source_id,event_id,attempts,error_code,work_revision,accepted_at "
                               "FROM events WHERE tenant=? AND work_state='dead' AND seq>? ORDER BY seq LIMIT ?",
                               (p['tenant'], after, limit+1)).fetchall()
