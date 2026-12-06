@@ -25,12 +25,13 @@
 | 0.11.2 Operational Resilience | Liveness/readiness, bounded HTTP, worker heartbeat, защитные лимиты хранилища | Регрессии #29, #30; частичный этап #22, без удаления истории |
 | 0.11.3 Performance & Scalability | Пакетный detector, транзакционный кеш правил, оконное чтение с ABAC | Регрессии #27, #31; синтетический benchmark, не production SLO |
 | 0.12.0 Posture & SBOM Integration | Локальный SBOM, CMDB mapping, CVE fixture, сверка сканов | Регрессии #40; live feeds, CMDB connectors и webhooks остаются |
+| 0.12.1 Retention & Storage Management | Opt-in политики, legal hold, архивы/checkpoints, дедупликация и байтовый cap | Регрессии #22; промышленная retention и физические квоты остаются |
 | OMEGA P4–P8 | Graph/hunting, NDR, cloud/Kubernetes/identity, OT/email/TI, SOAR, UEBA/ML | Изолированные модули, replay, safety и privacy gates |
 | OMEGA P9–P10 | Region federation, fencing, KMS grants, supply chain, compliance | DR game days, residency, signed provenance |
 | OMEGA P11 | Полная эксплуатационная приёмка | Все AT/E2E, независимая проверка, документация и передача |
 
 Числа 12k EPS R1, 85k steady EPS и 300k surge EPS R2 остаются целевыми показателями, а не результатами этой версии. Нельзя закрывать performance-пункты по unit-тестам SQLite. Нельзя закрывать WIN/MAC signing по сборке исходников без сертификатов, entitlement и проверки на соответствующих ОС.
 
-Этап 0.12.0 покрывает локальное подмножество #40: импорт SPDX/CycloneDX, CMDB mapping, CVE feed fixture, reconciliation и проверка исправления. Следующие этапы определяются открытыми задачами аудита, приоритетны безопасность развёртывания, retention, HA/DR и доверенное evidence. Промышленная IAM-модель, проверка полноты tenant enforcement и безопасного развёртывания PostgreSQL остаются блокерами production. Ни одна лабораторная версия не считается production-ready.
+Этап 0.12.1 покрывает локальное подмножество #22: retention по классам, legal hold, проверяемые архивы и count/byte limits. Следующие этапы определяются открытыми задачами аудита; приоритетны безопасность развёртывания, HA/DR и доверенное evidence. Промышленная IAM-модель, проверка полноты tenant enforcement, физические квоты и безопасное развёртывание PostgreSQL остаются блокерами production. Ни одна лабораторная версия не считается production-ready.
 
-Backlog аудита: [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues). Retention, production TLS, HA/DR и доверенное evidence-хранилище остаются P0; их нельзя считать выполненными патчем.
+Backlog аудита: [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues). Промышленная retention, production TLS, HA/DR и доверенное evidence-хранилище остаются целями P0 RFP; лабораторные задачи не означают их полной приёмки.

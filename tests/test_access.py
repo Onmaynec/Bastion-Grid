@@ -233,7 +233,7 @@ class MigrationTests(unittest.TestCase):
             health = store.telemetry.health(principal)
             self.assertEqual(health['counts']['pending'], 1)
             self.assertEqual(health['counts']['done'], 1)
-            self.assertIn('.pre-v6-', store.migration_backup)
+            self.assertIn('.pre-v7-', store.migration_backup)
             snapshot = sqlite3.connect(store.migration_backup)
             self.assertEqual(snapshot.execute('SELECT MAX(version) FROM schema_version').fetchone()[0], 2)
             snapshot.close()

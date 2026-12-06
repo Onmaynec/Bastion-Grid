@@ -1,5 +1,5 @@
 {
-  "release": "0.12.0",
+  "release": "0.12.1",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -135,7 +135,9 @@
         "test_08_pg_parallel_batches_and_scoped_windows",
         "test_sbom_cmdb_fixture_immutable_idempotent_and_isolated",
         "test_sbom_scope_stale_version_and_page",
-        "test_09_pg_sbom_reconciliation_and_provenance"
+        "test_09_pg_sbom_reconciliation_and_provenance",
+        "test_retention_concurrent_prune_ingest_and_tenant_isolation",
+        "test_10_pg_retention_import_and_scoped_prune"
       ],
       "accepted": false
     },
@@ -157,14 +159,17 @@
       "tests": [
         "test_quota_concurrency_cannot_oversubscribe",
         "test_one_tenant_quota_does_not_block_another",
-        "test_capacity_concurrent_tenant_and_restart"
+        "test_capacity_concurrent_tenant_and_restart",
+        "test_retention_byte_limit_multibyte_concurrent_load"
       ],
       "accepted": false
     },
     {
       "id": "TEN-006",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_opt_in_policy_version_and_permissions"
+      ],
       "accepted": false
     },
     {
@@ -187,8 +192,11 @@
     },
     {
       "id": "TEN-010",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_hold_revalidated_at_prune_and_release_cas",
+        "test_retention_protects_pending_dead_linked_and_young_events"
+      ],
       "accepted": false
     },
     {
@@ -495,7 +503,8 @@
       "tests": [
         "test_concurrent_dedup",
         "test_idempotency_conflict_rolls_back_batch",
-        "test_outbox_lost_ack_and_restart"
+        "test_outbox_lost_ack_and_restart",
+        "test_retention_prune_archive_receipt_duplicate_and_sequence"
       ],
       "accepted": false
     },
@@ -627,8 +636,11 @@
     },
     {
       "id": "STO-003",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_prune_archive_receipt_duplicate_and_sequence",
+        "test_retention_audit_ledger_cleanup_preserves_chain_and_holds"
+      ],
       "accepted": false
     },
     {
@@ -639,8 +651,10 @@
     },
     {
       "id": "STO-005",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_hold_revalidated_at_prune_and_release_cas"
+      ],
       "accepted": false
     },
     {
@@ -1372,7 +1386,9 @@
         "test_migration_aborts_if_snapshot_fails",
         "test_outbox_atomic_and_backfill",
         "test_spool_migration_preserves_sequence_event_and_retry",
-        "test_spool_migration_failure_preserves_original"
+        "test_spool_migration_failure_preserves_original",
+        "test_retention_migration_v6_and_backup_preserve_counters",
+        "test_10_pg_retention_import_and_scoped_prune"
       ],
       "accepted": false
     },
@@ -1394,7 +1410,9 @@
       "tests": [
         "test_disk_guard_does_not_remove_history_or_spend_quota",
         "test_storage_capacity_atomic_batch_and_duplicate",
-        "test_readiness_storage_queue_and_disk_degradation"
+        "test_readiness_storage_queue_and_disk_degradation",
+        "test_retention_byte_limit_multibyte_concurrent_load",
+        "test_retention_transaction_rolls_back_after_delete_and_archive_reusable"
       ],
       "accepted": false
     },
@@ -1416,7 +1434,8 @@
       "id": "GOV-002",
       "status": "partial_lab",
       "tests": [
-        "test_audit_tamper_and_truncation"
+        "test_audit_tamper_and_truncation",
+        "test_retention_checkpoint_detects_tampered_prefix_and_tail"
       ],
       "accepted": false
     },
@@ -1436,8 +1455,11 @@
     },
     {
       "id": "GOV-005",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_opt_in_policy_version_and_permissions",
+        "test_retention_stale_policy_record_and_tampered_archive"
+      ],
       "accepted": false
     },
     {
@@ -3645,8 +3667,12 @@
     },
     {
       "id": "NFR-103",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_retention_cli_archive_verify_and_explicit_prune",
+        "test_retention_checkpoint_detects_tampered_prefix_and_tail",
+        "test_retention_transaction_rolls_back_after_delete_and_archive_reusable"
+      ],
       "accepted": false
     },
     {

@@ -48,3 +48,8 @@
 ## Operational Resilience (0.11.2)
 
 Снижение риска resource exhaustion основной HTTP-службы: фиксированные slots, backlog, общий rate budget, header budget и wall-clock socket deadline. Отказ до чтения запроса best effort, клиент может увидеть закрытие соединения. Deadline не отменяет выполняющийся SQL или уже зафиксированную транзакцию. Probe readiness возвращает только грубые статусы; оператор должен ограничивать доступ loopback. Порог SQLite и cap count не удаляют данные, не заменяют FS quota, резервирование или мониторинг диска PostgreSQL/broker; рост audit и evidence требует отдельной retention-политики.
+
+
+### Явный retention (0.12.1)
+
+Никакого HTTP endpoint удаления или фонового purge. Оператор БД/CLI доверенный; правомочность policy/hold проверяется в транзакции, stale version конфликтует. Обработка и delivery должны быть завершены, receipt и payload хеши совпасть, события с алертами/детекциями или active hold не удаляются. Архив проверяется по отдельно переданному SHA-256; существующая цепочка audit проверяется до prune, prefix checkpoint должен совпасть. Повреждение/перезапись архивного файла, hold или изменённая запись блокируют transaction. Отдельная копия, ACL, шифрование и независимый anchor — ответственность оператора. Runtime PG role не имеет общего DELETE; ограниченная tenant-bound функция не защищает от доверенного владельца БД, способного подделать метаданные. Scope физического освобождения не включает WAL, broker, immutable evidence/SBOM/audit и исторический PostgreSQL outbox.

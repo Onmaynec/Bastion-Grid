@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .migrations import migrate
 from .policy import DEFAULT_POLICY, SENSITIVITY, asset_allowed, policy_of, unrestricted
-from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES
+from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES, DEFAULT_MAX_EVENT_BYTES
 from .query import READ_WINDOW, reference_window
 
 DETECTION_BATCH = 16
@@ -86,10 +86,10 @@ class Store:
     storage_profile = 'sqlite'
 
     def __init__(self, path, *, max_stored_events=DEFAULT_MAX_STORED_EVENTS,
-                 min_free_bytes=DEFAULT_MIN_FREE_BYTES):
+                 min_free_bytes=DEFAULT_MIN_FREE_BYTES, max_event_bytes=DEFAULT_MAX_EVENT_BYTES):
         self.path = str(path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.capacity = Capacity(path, max_stored_events=max_stored_events, min_free_bytes=min_free_bytes)
+        self.capacity = Capacity(path, max_stored_events=max_stored_events, min_free_bytes=min_free_bytes, max_event_bytes=max_event_bytes)
         self.capacity.require_write_space()
         self._initialized = False
         with self.connect() as db:
@@ -108,6 +108,8 @@ class Store:
         self.telemetry = Telemetry(self)
         from .posture import Posture
         self.posture = Posture(self)
+        from .retention import Retention
+        self.retention = Retention(self)
 
     def _connect(self):
         # Runtime operations must not silently recreate a missing database.
@@ -471,6 +473,9 @@ class Store:
                 fingerprint = digest(e)
                 old = db.execute('SELECT seq,digest FROM events WHERE tenant=? AND source_id=? AND event_id=?',
                                  (p['tenant'], e['source_id'], e['event_id'])).fetchone()
+                if not old:
+                    old = db.execute("SELECT seq,digest FROM retention_tombstones WHERE tenant=? AND stream='event' "
+                                     "AND source_id=? AND event_id=?", (p['tenant'],e['source_id'],e['event_id'])).fetchone()
                 if old:
                     require(old['digest'] == fingerprint, 'idempotency_conflict', 'Event ID имеет другое содержимое', 409)
                     duplicates.append(old['seq'])

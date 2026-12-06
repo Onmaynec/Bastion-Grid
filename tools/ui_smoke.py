@@ -167,6 +167,7 @@ def verify_ui(args, directory, output):
                 page.locator('[data-page="telemetry"]').click()
                 page.locator('[data-action="retry-dead"]').wait_for()
                 page.get_by_role('heading',name='Доставка outbox',exact=True).wait_for()
+                expect(page.get_by_text('Хранение:',exact=False)).to_contain_text('байт')
                 page.get_by_text('Брокер не привязан — записи сохранены в БД',exact=False).wait_for()
                 page.screenshot(path=str(output/'telemetry.png'), full_page=True)
                 page.locator('[data-action="retry-dead"]').click()

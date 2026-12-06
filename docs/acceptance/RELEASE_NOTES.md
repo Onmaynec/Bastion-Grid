@@ -1,10 +1,10 @@
-## BASTION GRID 0.12.0 — Posture & SBOM Integration
+## BASTION GRID 0.12.1 — Retention & Storage Management
 
-- Импорт CycloneDX 1.5–1.7 JSON и SPDX 2.3 JSON с точными PURL и версиями, локальная CMDB-привязка и неизменяемый CVE fixture (#40).
-- Сверка последовательных сканов, сохранение исходного канонического JSON, SHA-256 и происхождения; повтор без дублей, stale/conflict отклоняются.
-- Неизвестный или отсутствующий компонент не подтверждает исправление. Для fixed требуется свежий явно исправленный скан с независимым review и evidence того же актива. Новое affected-наблюдение переоткрывает fixed.
-- Девять новых API-операций, русская консоль и примеры JSON. 14 новых автоматизированных регрессий, включая PostgreSQL.
+- Opt-in срок хранения обработанных, доставленных и не связанных с алертами событий, отдельный срок для доставленного audit ledger. Audit/evidence/SBOM и незавершённая доставка защищены.
+- Tenant/asset/event legal hold, версии политики, dry-run, эксклюзивный JSON-архив, SHA-256 и audit checkpoint. Только явный prune после повторной проверки; rollback при любом несоответствии (#22).
+- Архивные Event ID/digest/sequence остаются в tombstones; duplicate replay не создаёт новую запись и детекцию. Отдельный UTF-8 byte limit и счётчики в «Телеметрии».
+- SQLite 7, PostgreSQL 005, импорт SQLite 3–7 с сохранением архивных маркеров и sequence. 14 новых тестов, включая конкурентную нагрузку, backup/restart и PostgreSQL.
 
-[Инструкция](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/POSTURE.md) · [Полный отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.12.0.md) · [#40](https://github.com/Onmaynec/Bastion-Grid/issues/40)
+[Инструкция](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/RETENTION.md) · [Отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.12.1.md) · [#22](https://github.com/Onmaynec/Bastion-Grid/issues/22)
 
-Лабораторный prerelease. Схемы SQLite 6 / PostgreSQL 004 прежние; сделайте backup и обновите код без повторного init. Импортированные источники не аутентифицированы. Live CVE/CMDB, webhooks, диапазоны версий, dependency graph, внешние подписи и формальная приёмка остаются за пределами релиза.
+Local Lab prerelease. Остановите процессы, сохраните backup и broker journal, примените миграции без повторного init. Retention выключена по умолчанию; архивы хранятся отдельно, не шифруются автоматически. Физические квоты, внешняя WORM/подпись, cleanup защищённой истории и полная промышленная приёмка не заявлены.

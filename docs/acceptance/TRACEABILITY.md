@@ -1,4 +1,4 @@
-# Матрица реализации 0.12.0
+# Матрица реализации 0.12.1
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -17,15 +17,15 @@
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows, test_sbom_cmdb_fixture_immutable_idempotent_and_isolated, test_sbom_scope_stale_version_and_page, test_09_pg_sbom_reconciliation_and_provenance |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows, test_sbom_cmdb_fixture_immutable_idempotent_and_isolated, test_sbom_scope_stale_version_and_page, test_09_pg_sbom_reconciliation_and_provenance, test_retention_concurrent_prune_ingest_and_tenant_isolation, test_10_pg_retention_import_and_scoped_prune |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
-| TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another, test_capacity_concurrent_tenant_and_restart |
-| TEN-006 | not_implemented |  |
+| TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another, test_capacity_concurrent_tenant_and_restart, test_retention_byte_limit_multibyte_concurrent_load |
+| TEN-006 | partial_lab | test_retention_opt_in_policy_version_and_permissions |
 | TEN-007 | not_implemented |  |
 | TEN-008 | not_implemented |  |
 | TEN-009 | not_implemented |  |
-| TEN-010 | not_implemented |  |
+| TEN-010 | partial_lab | test_retention_hold_revalidated_at_prune_and_release_cas, test_retention_protects_pending_dead_linked_and_young_events |
 | TEN-011 | not_implemented |  |
 | TEN-012 | partial_lab | test_10000_scoped_reads |
 | AST-001 | partial_lab | test_durable_ack_restart_and_dedup |
@@ -68,7 +68,7 @@
 | ING-001 | partial_lab | test_mtls_tls_and_source_scope, test_mtls_enrollment_and_durable_dedup |
 | ING-002 | partial_lab | test_bad_event_time_and_oversize, test_schema_registry_and_atomic_validation |
 | ING-003 | partial_lab | test_registered_source_binds_collector_and_assets, test_admin_cannot_spoof_registered_collector, test_mtls_enrollment_and_durable_dedup |
-| ING-004 | partial_lab | test_concurrent_dedup, test_idempotency_conflict_rolls_back_batch, test_outbox_lost_ack_and_restart |
+| ING-004 | partial_lab | test_concurrent_dedup, test_idempotency_conflict_rolls_back_batch, test_outbox_lost_ack_and_restart, test_retention_prune_archive_receipt_duplicate_and_sequence |
 | ING-005 | partial_lab | test_durable_ack_restart_and_dedup, test_outbox_atomic_and_backfill, test_outbox_lost_ack_and_restart, test_outbox_process_exit_after_broker_commit |
 | ING-006 | partial_lab | test_backpressure_relieved_after_processing, test_connection_limit_releases_slot_and_backpressure, test_global_rate_budget_and_refill, test_storage_capacity_atomic_batch_and_duplicate |
 | ING-007 | not_implemented |  |
@@ -85,9 +85,9 @@
 | ING-018 | not_implemented |  |
 | STO-001 | not_implemented |  |
 | STO-002 | not_implemented |  |
-| STO-003 | not_implemented |  |
+| STO-003 | partial_lab | test_retention_prune_archive_receipt_duplicate_and_sequence, test_retention_audit_ledger_cleanup_preserves_chain_and_holds |
 | STO-004 | not_implemented |  |
-| STO-005 | not_implemented |  |
+| STO-005 | partial_lab | test_retention_hold_revalidated_at_prune_and_release_cas |
 | STO-006 | not_implemented |  |
 | STO-007 | not_implemented |  |
 | STO-008 | not_implemented |  |
@@ -193,16 +193,16 @@
 | OPS-006 | not_implemented |  |
 | OPS-007 | partial_lab | test_idle_heartbeat_and_worker_failure_recovery, test_worker_stale_and_starting, test_readiness_storage_queue_and_disk_degradation |
 | OPS-008 | not_implemented |  |
-| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails, test_outbox_atomic_and_backfill, test_spool_migration_preserves_sequence_event_and_retry, test_spool_migration_failure_preserves_original |
+| OPS-009 | partial_lab | test_sqlite_v3_upgrade_preserves_lab_data, test_00_pg_upgrade_v08_preserves_lab_session, test_01_migrations_and_role_rejection, test_02_import_and_workflow, test_v1_upgrade_preserves_data_and_keys_closes_sessions, test_future_schema_fails_closed, test_v2_to_v3_preserves_live_sessions_and_event_state, test_migration_aborts_if_snapshot_fails, test_outbox_atomic_and_backfill, test_spool_migration_preserves_sequence_event_and_retry, test_spool_migration_failure_preserves_original, test_retention_migration_v6_and_backup_preserve_counters, test_10_pg_retention_import_and_scoped_prune |
 | OPS-010 | not_implemented |  |
 | OPS-011 | not_implemented |  |
-| OPS-012 | partial_lab | test_disk_guard_does_not_remove_history_or_spend_quota, test_storage_capacity_atomic_batch_and_duplicate, test_readiness_storage_queue_and_disk_degradation |
+| OPS-012 | partial_lab | test_disk_guard_does_not_remove_history_or_spend_quota, test_storage_capacity_atomic_batch_and_duplicate, test_readiness_storage_queue_and_disk_degradation, test_retention_byte_limit_multibyte_concurrent_load, test_retention_transaction_rolls_back_after_delete_and_archive_reusable |
 | OPS-013 | not_implemented |  |
 | GOV-001 | partial_lab | test_role_denial_audited |
-| GOV-002 | partial_lab | test_audit_tamper_and_truncation |
+| GOV-002 | partial_lab | test_audit_tamper_and_truncation, test_retention_checkpoint_detects_tampered_prefix_and_tail |
 | GOV-003 | partial_lab | test_evidence_export_and_offline_verifier |
 | GOV-004 | not_implemented |  |
-| GOV-005 | not_implemented |  |
+| GOV-005 | partial_lab | test_retention_opt_in_policy_version_and_permissions, test_retention_stale_policy_record_and_tampered_archive |
 | GOV-006 | not_implemented |  |
 | GOV-007 | not_implemented |  |
 | GOV-008 | not_implemented |  |
@@ -567,7 +567,7 @@
 | NFR-100 | not_implemented |  |
 | NFR-101 | not_implemented |  |
 | NFR-102 | not_implemented |  |
-| NFR-103 | not_implemented |  |
+| NFR-103 | partial_lab | test_retention_cli_archive_verify_and_explicit_prune, test_retention_checkpoint_detects_tampered_prefix_and_tail, test_retention_transaction_rolls_back_after_delete_and_archive_reusable |
 | NFR-104 | not_implemented |  |
 | NFR-105 | not_implemented |  |
 | NFR-106 | not_implemented |  |

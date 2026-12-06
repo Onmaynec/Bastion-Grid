@@ -121,10 +121,12 @@ class HardeningTests(unittest.TestCase):
         asset = self.s.create_asset(p,{'hostname':'one','os':'Linux'})
         sequence = self.s.ingest(p,{'events':[self.event(asset)]})['accepted'][0]
         with self.s.tx() as db:
+            from retention_fixture import remove_v7
+            remove_v7(db)
             db.execute('ALTER TABLE events DROP COLUMN envelope_digest')
             db.execute('DELETE FROM schema_version WHERE version=6')
         self.s = Store(self.path)
-        self.assertIn('.pre-v6-',self.s.migration_backup)
+        self.assertIn('.pre-v7-',self.s.migration_backup)
         with self.s.tx() as db:
             row = db.execute('SELECT * FROM events WHERE seq=?',(sequence,)).fetchone()
             self.assertEqual(row['envelope_digest'],hashlib.sha256(row['body'].encode()).hexdigest())

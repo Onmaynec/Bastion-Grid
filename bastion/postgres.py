@@ -7,7 +7,7 @@ import psycopg
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from .core import Store, require
-from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS
+from .operations import Capacity, DEFAULT_MAX_STORED_EVENTS, DEFAULT_MAX_EVENT_BYTES
 from .pg_admin import migration_versions, validate_runtime_role
 
 
@@ -41,10 +41,10 @@ class Cursor:
 def translate(query):
     # All statements are internal constants; caller values are bound separately.
     def extract(match):
-        field = match.group(1)
-        expression = "(body::jsonb #>> '{" + field.replace('.', ',') + "}')"
+        column,field = match.groups()
+        expression = "(" + column + "::jsonb #>> '{" + field.replace('.', ',') + "}')"
         return expression + '::double precision' if field == 'expires_at' else expression
-    return re.sub(r"json_extract\(body,'\$\.([a-z_.]+)'\)", extract, query).replace('?', '%s')
+    return re.sub(r"json_extract\(((?:[a-z]\.)?body),'\$\.([a-z_.]+)'\)", extract, query).replace('?', '%s')
 
 
 class Connection:
@@ -68,11 +68,11 @@ class PostgresStore(Store):
     storage_profile = 'postgresql'
     migration_backup = None
 
-    def __init__(self, dsn, tenant, *, pool_size=8, max_stored_events=DEFAULT_MAX_STORED_EVENTS):
+    def __init__(self, dsn, tenant, *, pool_size=8, max_stored_events=DEFAULT_MAX_STORED_EVENTS, max_event_bytes=DEFAULT_MAX_EVENT_BYTES):
         require(isinstance(tenant, str) and 0 < len(tenant) <= 200, message='A bound tenant is required')
         self.tenant = tenant
         self.path = None
-        self.capacity = Capacity(max_stored_events=max_stored_events)
+        self.capacity = Capacity(max_stored_events=max_stored_events,max_event_bytes=max_event_bytes)
         self.pool = ConnectionPool(dsn, min_size=1, max_size=pool_size, timeout=10, open=False,
                                    kwargs={'autocommit': True, 'row_factory': row_factory,
                                            'options': '-c search_path=bastion,pg_catalog -c statement_timeout=15000'})

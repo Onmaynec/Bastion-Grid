@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BASTION GRID local lab API",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "description": "Контракт реализованного лабораторного подмножества. Отличия маршрутов от целевого RFP — ADR-004. Не production API."
   },
   "servers": [
@@ -11564,6 +11564,7 @@
         "required": [
           "counts",
           "stored_events",
+          "stored_event_bytes",
           "oldest_pending_seconds",
           "worker",
           "quotas",
@@ -11600,11 +11601,17 @@
           "stored_events": {
             "type": "integer"
           },
+          "stored_event_bytes": {
+            "type": "integer"
+          },
           "capacity": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
               "max_stored_events": {
+                "type": "integer"
+              },
+              "max_event_bytes": {
                 "type": "integer"
               },
               "status": {
@@ -11617,6 +11624,7 @@
             },
             "required": [
               "max_stored_events",
+              "max_event_bytes",
               "status"
             ]
           },

@@ -8,7 +8,7 @@ from pathlib import Path
 from .core import Store, verify, Problem
 from .backup import backup_file
 from . import __version__
-from .operations import DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES, MIB
+from .operations import DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES, DEFAULT_MAX_EVENT_BYTES, MIB
 
 
 def main():
@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--bound-tenant', help='Required with PostgreSQL; must match the database login')
     parser.add_argument('--max-stored-events', type=int, default=DEFAULT_MAX_STORED_EVENTS,
                         help='Лимит сохранённых событий на tenant; новых записей, без удаления истории')
+    parser.add_argument('--max-stored-event-mib',type=int,default=DEFAULT_MAX_EVENT_BYTES//MIB,help='Логический лимит байтов активных event envelopes на tenant')
     parser.add_argument('--min-free-mib', type=int, help='Резерв свободного места для записи SQLite (по умолчанию 64 МиБ)')
     sub = parser.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Создать лабораторные учётные записи')
@@ -75,6 +76,19 @@ def main():
     outbox.add_argument('--sequence', type=int)
     outbox.add_argument('--revision', type=int)
     outbox.add_argument('--reason')
+    retention=sub.add_parser('retention',help='Явное архивирование и безопасная очистка; по умолчанию выключено')
+    retention.add_argument('operation',choices=['status','policy','hold','release-hold','plan','archive','verify','prune'])
+    retention.add_argument('--tenant',required=True)
+    retention.add_argument('--events-days',type=int)
+    retention.add_argument('--audit-delivery-days',type=int)
+    retention.add_argument('--version',type=int)
+    retention.add_argument('--scope',choices=['tenant','asset','event'])
+    retention.add_argument('--resource',help='* для tenant, UUID актива или sequence события')
+    retention.add_argument('--stream',choices=['event','audit'])
+    retention.add_argument('--limit',type=int,default=100)
+    retention.add_argument('--file',help='Отдельный JSON-файл архива (без перезаписи)')
+    retention.add_argument('--sha256',help='Ожидаемый SHA-256, полученный отдельным доверенным каналом')
+    retention.add_argument('--reason')
     args = parser.parse_args()
     os.umask(0o077)
     if args.command == 'verify':
@@ -85,6 +99,19 @@ def main():
             raise SystemExit(1) from None
         print(json.dumps(result, indent=2))
         return
+    if args.command=='retention' and args.operation=='verify':
+        from .retention import load_archive
+        try:
+            if not args.file or not args.sha256:
+                parser.error('verify требует --file и --sha256')
+            doc=load_archive(args.file,args.sha256)
+            if doc['tenant']!=args.tenant:
+                parser.error('Архив другого tenant')
+            print(json.dumps({'valid':True,'id':doc['id'],'stream':doc['stream'],'rows':len(doc['records']),
+                              'checkpoint':doc['checkpoint'],'local_integrity_only':True},ensure_ascii=False,indent=2))
+        except (Problem,OSError,ValueError):
+            parser.error('Архив не прошёл проверку')
+        return
     if args.command == 'backup':
         if args.storage != 'sqlite':
             parser.error('PostgreSQL backup uses pg_dump; see docs/runbooks/POSTGRESQL.md')
@@ -94,6 +121,10 @@ def main():
             parser.error(f'Не удалось создать резервную копию: {error}')
         print(f'Снимок создан: {args.destination}')
         return
+    if not 1 <= args.max_stored_event_mib <= 1024**3:
+        parser.error('--max-stored-event-mib: 1–1073741824')
+    if args.command=='retention' and args.storage=='sqlite' and not Path(args.db).is_file():
+        parser.error('Для retention нужна существующая база')
     if not 1 <= args.max_stored_events <= 100_000_000:
         parser.error('--max-stored-events: 1–100000000')
     if args.min_free_mib is not None and not 1 <= args.min_free_mib <= 1_048_576:
@@ -108,16 +139,17 @@ def main():
         dsn = os.environ.get('BASTION_POSTGRES_DSN')
         if not dsn or not args.bound_tenant:
             parser.error('PostgreSQL requires BASTION_POSTGRES_DSN and --bound-tenant')
-        if args.command in {'init','revoke','restore-oidc','recover-lab-admin','gateway','gateway-enrollment','outbox'} and args.tenant != args.bound_tenant:
+        if args.command in {'init','revoke','restore-oidc','recover-lab-admin','gateway','gateway-enrollment','outbox','retention'} and args.tenant != args.bound_tenant:
             parser.error('Tenant must match --bound-tenant')
         try:
             from .postgres import PostgresStore
-            store = PostgresStore(dsn, args.bound_tenant, max_stored_events=args.max_stored_events)
+            store = PostgresStore(dsn, args.bound_tenant, max_stored_events=args.max_stored_events,max_event_bytes=args.max_stored_event_mib*MIB)
         except (ImportError, RuntimeError):
             parser.error('PostgreSQL unavailable; install requirements-postgres.txt and verify role/migrations')
     else:
         try:
             store = Store(args.db, max_stored_events=args.max_stored_events,
+                          max_event_bytes=args.max_stored_event_mib*MIB,
                           min_free_bytes=args.min_free_mib*MIB if args.min_free_mib is not None else DEFAULT_MIN_FREE_BYTES)
         except (Problem, OSError, sqlite3.Error) as error:
             parser.error(error.message if isinstance(error, Problem) else 'Не удалось открыть SQLite; проверьте хранилище')
@@ -197,6 +229,32 @@ def run_command(args, parser, store):
                 print(json.dumps(enrollment.status(), ensure_ascii=False, indent=2))
         except (OSError, ValueError, TypeError, Problem, sqlite3.Error):
             parser.error('Операция enrollment не выполнена; проверьте параметры/сертификат/источник')
+    elif args.command=='retention':
+        # Like backup/outbox/recovery: trusted local database operator, no HTTP
+        # deletion endpoint and no automatic scheduler.
+        p={'tenant':args.tenant,'subject':'local-retention','role':'admin'}
+        r=store.retention
+        try:
+            if args.operation=='status':
+                result=r.status(p)
+            elif args.operation=='policy':
+                result=r.configure(p,events_days=args.events_days,audit_delivery_days=args.audit_delivery_days,
+                                   version=args.version,reason=args.reason)
+            elif args.operation in ('hold','release-hold'):
+                result=r.hold(p,args.scope,args.resource,active=args.operation=='hold',version=args.version,reason=args.reason)
+            elif args.operation=='plan':
+                result=r.plan(p,args.stream,args.limit)
+            elif args.operation=='archive':
+                if not args.file:
+                    parser.error('archive требует --file')
+                result=r.archive(p,args.stream,args.file,args.limit)
+            else:
+                if not args.file or not args.sha256:
+                    parser.error('prune требует --file, --sha256 и --reason')
+                result=r.prune(p,args.file,args.sha256,args.reason)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+        except (Problem,OSError,ValueError,TypeError,sqlite3.Error) as error:
+            parser.error(error.message if isinstance(error,Problem) else 'Retention не выполнен; проверьте параметры, архив и БД')
     elif args.command == 'outbox':
         from .outbox import Dispatcher, JournalBroker
         import time
