@@ -8,6 +8,7 @@ from pathlib import Path
 from .core import Store, verify, Problem
 from .backup import backup_file
 from . import __version__
+from .operations import DEFAULT_MAX_STORED_EVENTS, DEFAULT_MIN_FREE_BYTES, MIB
 
 
 def main():
@@ -16,6 +17,9 @@ def main():
     parser.add_argument('--db', default='var/bastion.sqlite3', help='SQLite file / credential output directory')
     parser.add_argument('--storage', choices=['sqlite','postgresql'], default='sqlite')
     parser.add_argument('--bound-tenant', help='Required with PostgreSQL; must match the database login')
+    parser.add_argument('--max-stored-events', type=int, default=DEFAULT_MAX_STORED_EVENTS,
+                        help='Лимит сохранённых событий на tenant; новых записей, без удаления истории')
+    parser.add_argument('--min-free-mib', type=int, help='Резерв свободного места для записи SQLite (по умолчанию 64 МиБ)')
     sub = parser.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Создать лабораторные учётные записи')
     init.add_argument('--tenant', default='northstar-lab')
@@ -28,6 +32,11 @@ def main():
     serve = sub.add_parser('serve', help='Запустить только локальный стенд')
     serve.add_argument('--lab', action='store_true', required=True)
     serve.add_argument('--port', type=int, default=8080)
+    serve.add_argument('--max-connections', type=int, default=16)
+    serve.add_argument('--request-deadline', type=int, default=30, help='Общий срок жизни HTTP-соединения, секунд')
+    serve.add_argument('--requests-per-second', type=int, default=120, help='Бюджет новых HTTP-соединений в секунду')
+    serve.add_argument('--worker-max-age', type=int, default=60, help='Максимум секунд без успешного цикла worker')
+    serve.add_argument('--queue-max-age', type=int, default=300, help='Порог возраста pending/retry для readiness')
     serve.add_argument('--oidc-policy', help='Подписанный файл политики; включает OIDC')
     serve.add_argument('--oidc-public-key', help='Доверенный публичный Ed25519 PEM')
     verify_cmd = sub.add_parser('verify', help='Независимая проверка экспорта')
@@ -85,7 +94,17 @@ def main():
             parser.error(f'Не удалось создать резервную копию: {error}')
         print(f'Снимок создан: {args.destination}')
         return
+    if not 1 <= args.max_stored_events <= 100_000_000:
+        parser.error('--max-stored-events: 1–100000000')
+    if args.min_free_mib is not None and not 1 <= args.min_free_mib <= 1_048_576:
+        parser.error('--min-free-mib: 1–1048576')
+    if args.command == 'serve' and not (1 <= args.max_connections <= 128 and
+            1 <= args.request_deadline <= 120 and 1 <= args.requests_per_second <= 1000 and
+            1 <= args.worker_max_age <= 3600 and 1 <= args.queue_max_age <= 86400):
+        parser.error('Недопустимые лимиты HTTP: connections 1–128, deadline 1–120, rate 1–1000, worker age 1–3600, queue age 1–86400')
     if args.storage == 'postgresql':
+        if args.min_free_mib is not None:
+            parser.error('--min-free-mib применяется только к локальному SQLite')
         dsn = os.environ.get('BASTION_POSTGRES_DSN')
         if not dsn or not args.bound_tenant:
             parser.error('PostgreSQL requires BASTION_POSTGRES_DSN and --bound-tenant')
@@ -93,11 +112,15 @@ def main():
             parser.error('Tenant must match --bound-tenant')
         try:
             from .postgres import PostgresStore
-            store = PostgresStore(dsn, args.bound_tenant)
+            store = PostgresStore(dsn, args.bound_tenant, max_stored_events=args.max_stored_events)
         except (ImportError, RuntimeError):
             parser.error('PostgreSQL unavailable; install requirements-postgres.txt and verify role/migrations')
     else:
-        store = Store(args.db)
+        try:
+            store = Store(args.db, max_stored_events=args.max_stored_events,
+                          min_free_bytes=args.min_free_mib*MIB if args.min_free_mib is not None else DEFAULT_MIN_FREE_BYTES)
+        except (Problem, OSError, sqlite3.Error) as error:
+            parser.error(error.message if isinstance(error, Problem) else 'Не удалось открыть SQLite; проверьте хранилище')
     try:
         run_command(args, parser, store)
     finally:
@@ -135,7 +158,9 @@ def run_command(args, parser, store):
                 parser.error('Установите requirements-oidc.txt')
             except (OSError,ValueError,TypeError,Problem,InvalidSignature,sqlite3.Error):
                 parser.error('OIDC не запущен: проверьте подпись, срок, issuer, ключ и хранилище')
-        with Server(('127.0.0.1', args.port), store, federation) as server:
+        with Server(('127.0.0.1', args.port), store, federation, max_connections=args.max_connections,
+                    request_deadline=args.request_deadline, requests_per_second=args.requests_per_second,
+                    worker_max_age=args.worker_max_age, queue_max_age=args.queue_max_age) as server:
             if federation:
                 print('OIDC включён: человеческие lab-ключи тенанта отключены')
             print(f'BASTION GRID • local lab • http://127.0.0.1:{server.server_port}', flush=True)

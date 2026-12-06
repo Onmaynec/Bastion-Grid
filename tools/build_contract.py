@@ -134,9 +134,9 @@ schemas.update({
                      'max_pending':{'type':'integer','minimum':1,'maximum':1000000}},
                     ['max_events_per_minute','max_bytes_per_day','max_pending']),
     'Health':{'type':'object','required':['counts','stored_events','oldest_pending_seconds','worker','quotas',
-                                       'profile','automatic_attempts','status'],
+                                       'profile','automatic_attempts','status','capacity'],
               'properties':{'counts':obj({k:I for k in ['pending','retry','dead','done']}, ['pending','retry','dead','done']),
-                            'stored_events':I,'oldest_pending_seconds':{'type':['number','null']},
+                            'stored_events':I,'capacity':obj({'max_stored_events':I,'status':enum('available','full')},('max_stored_events','status')),'oldest_pending_seconds':{'type':['number','null']},
                             'worker':{'type':['object','null'],'properties':{'last_attempt':{'type':'number'},
                                   'last_success':{'type':['number','null']},'last_error_code':{'type':['string','null']}}},
                             'quotas':ref('Quotas'),'profile':enum('local-sqlite','local-postgresql'),'automatic_attempts':{'const':3},
@@ -247,6 +247,22 @@ for item in paths.values():
     for operation in item.values():
         operation['responses']['429']['headers']={'Retry-After':{'schema':{'type':'integer'},
             'description':'Рекомендуемый интервал повторного запроса в секундах; это не обещание освобождения квоты.'}}
+schemas['Liveness'] = obj({'status':{'const':'ok'},'version':S,'profile':{'const':'local-lab'},
+                           'storage':enum('sqlite','postgresql')},('status','version','profile','storage'))
+schemas['Readiness'] = obj({'status':enum('ready','not_ready'),'checks':obj({
+    'storage':enum('ok','unavailable'),'queue':enum('ok','stale','unknown'),
+    'worker':enum('ok','starting','stalled','error','stopped'),
+    'disk':enum('ok','low','unknown','not_applicable')},('storage','queue','worker','disk'))},('status','checks'))
+def probe(summary, schema, degraded=False):
+    responses = {'200':{'description':'Успешная проверка','content':{'application/json':{'schema':ref(schema)}}},
+                 '400':{'description':'Недопустимый Host','content':{'application/json':{'schema':ref('Error')}}},
+                 '403':{'description':'Недопустимый Origin','content':{'application/json':{'schema':ref('Error')}}},
+                 '429':{'description':'Ограничение соединений','content':{'application/json':{'schema':ref('Error')}}},
+                 '503':{'description':'Перегрузка или неготовность','content':{'application/json':{
+                     'schema':{'oneOf':[ref(schema),ref('Error')]} if degraded else ref('Error')}}}}
+    return {'get':{'summary':summary,'security':[],'responses':responses}}
+paths['/healthz'] = probe('Живость HTTP-процесса (без проверки БД)','Liveness')
+paths['/readyz'] = probe('Готовность БД, worker, очереди и резерва SQLite','Readiness',True)
 contract={'openapi':'3.1.0','info':{'title':'BASTION GRID local lab API','version':version_tag()[1:],
  'description':'Контракт реализованного лабораторного подмножества. Отличия маршрутов от целевого RFP — ADR-004. Не production API.'},
  'servers':[{'url':'http://127.0.0.1:8080'}], 'paths':paths,

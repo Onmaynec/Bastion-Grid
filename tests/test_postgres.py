@@ -194,6 +194,17 @@ class PostgresTests(unittest.TestCase):
             self.assertEqual(target.telemetry.health(p)['profile'],'local-postgresql')
             self.assertTrue(verify(target.export(p))['valid'])
             self.assertEqual(target.expire_responses(),0)
+            target.capacity.max_stored_events = 2
+            before = target.export(p)
+            retry = target.ingest(collector, {'events':[event2]})
+            self.assertEqual(len(retry['duplicates']),1)
+            with self.assertRaises(Problem) as capacity:
+                target.ingest(collector, {'events':[event | {'event_id':'capacity-test'}]})
+            self.assertEqual(capacity.exception.code, 'storage_capacity')
+            self.assertEqual(target.export(p),before)
+            self.assertEqual(target.telemetry.health(p)['capacity']['status'],'full')
+            self.assertEqual(other.telemetry.health(other.authenticate(other_creds['operator']))['capacity']['status'],'available')
+            target.capacity.max_stored_events = 1_000_000
 
     def test_03_rls_and_outbox(self):
         # All core tables are protected even without application tenant predicates.

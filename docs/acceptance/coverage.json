@@ -1,5 +1,5 @@
 {
-  "release": "0.11.1",
+  "release": "0.11.2",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -149,7 +149,8 @@
       "status": "partial_lab",
       "tests": [
         "test_quota_concurrency_cannot_oversubscribe",
-        "test_one_tenant_quota_does_not_block_another"
+        "test_one_tenant_quota_does_not_block_another",
+        "test_capacity_concurrent_tenant_and_restart"
       ],
       "accepted": false
     },
@@ -506,7 +507,10 @@
       "id": "ING-006",
       "status": "partial_lab",
       "tests": [
-        "test_backpressure_relieved_after_processing"
+        "test_backpressure_relieved_after_processing",
+        "test_connection_limit_releases_slot_and_backpressure",
+        "test_global_rate_budget_and_refill",
+        "test_storage_capacity_atomic_batch_and_duplicate"
       ],
       "accepted": false
     },
@@ -557,7 +561,9 @@
       "status": "partial_lab",
       "tests": [
         "test_health_routes_and_error_contract",
-        "test_outbox_http_authorization_and_redaction"
+        "test_outbox_http_authorization_and_redaction",
+        "test_idle_heartbeat_and_worker_failure_recovery",
+        "test_readiness_storage_queue_and_disk_degradation"
       ],
       "accepted": false
     },
@@ -1305,8 +1311,12 @@
     },
     {
       "id": "OPS-007",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_idle_heartbeat_and_worker_failure_recovery",
+        "test_worker_stale_and_starting",
+        "test_readiness_storage_queue_and_disk_degradation"
+      ],
       "accepted": false
     },
     {
@@ -1347,8 +1357,12 @@
     },
     {
       "id": "OPS-012",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_disk_guard_does_not_remove_history_or_spend_quota",
+        "test_storage_capacity_atomic_batch_and_duplicate",
+        "test_readiness_storage_queue_and_disk_degradation"
+      ],
       "accepted": false
     },
     {
