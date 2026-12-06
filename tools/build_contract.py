@@ -91,6 +91,21 @@ schemas['FindingInput'] = obj({k:S for k in ['external_id','asset_id','title','c
 schemas['FindingImport'] = obj({'source':S,'observed_at':{'type':'string','format':'date-time'},'findings':{'type':'array','minItems':1,'maxItems':100,'items':ref('FindingInput')}}, ['source','observed_at','findings'])
 schemas['FindingImportResult'] = obj({'created':{'type':'array','items':S},'duplicates':{'type':'array','items':S},'atomic':{'const':True}}, ['created','duplicates','atomic'])
 schemas['FindingWorkflow'] = obj({'status':enum('open','investigating','remediation_planned','mitigated','accepted','fixed','false_positive'),'owner':S,'due_date':{'type':['string','null'],'format':'date'},'reason':{'type':'string','minLength':1,'maxLength':2000},'evidence_id':S}, ['status','owner','due_date','reason'])
+schemas['FindingWorkflow']['properties']['verification_scan_id']=S | {'description':'Для fixed SBOM: последний подходящий скан, независимый просмотр и свежее evidence'}
+schemas['CMDBBinding']=obj({k:S for k in ('namespace','external_id','asset_id')},('namespace','external_id','asset_id'))
+versions={'type':'array','maxItems':100,'uniqueItems':True,'items':S}
+schemas['CVEFixtureEntry']=obj({'vulnerability_id':S,'package':S,'title':S,'severity':enum('info','low','medium','high','critical'),
+    'affected_versions':versions|{'minItems':1},'fixed_versions':versions},('vulnerability_id','package','title','severity','affected_versions','fixed_versions'))
+schemas['CVEFixture']=obj({'revision':S,'issued_at':{'type':'string','format':'date-time'},
+    'entries':{'type':'array','minItems':1,'maxItems':100,'items':ref('CVEFixtureEntry')}},('revision','issued_at','entries'))
+schemas['SBOMScanInput']=obj({k:S for k in ('mapping_id','feed_id','source','scan_id')}|{
+    'observed_at':{'type':'string','format':'date-time'},'document':{'type':'object','description':'CycloneDX 1.5–1.7 JSON или SPDX 2.3 JSON; простой точный PURL, до 250 компонентов. Весь envelope до 256 KiB.'}},
+    ('mapping_id','feed_id','source','scan_id','observed_at','document'))
+receipt_arrays={k:{'type':'array','items':S} for k in ('created','updated','reopened','fixed_candidates','not_observed','unknown')}
+schemas['SBOMScanReceipt']=obj(receipt_arrays|{'id':S,'duplicate':{'type':'boolean'},'component_count':{'type':'integer','minimum':0,'maximum':250},
+    'feed_fresh':{'type':'boolean'}},(*receipt_arrays,'id','duplicate','component_count','feed_fresh'))
+schemas['SBOMRecordList']=obj({'items':{'type':'array','maxItems':50,'items':ref('Resource')},'limit':{'type':'integer','minimum':1,'maximum':50},
+    'next_cursor':{'type':['string','null']}},('items','limit','next_cursor'))
 schemas['FindingList'] = obj({'items':{'type':'array','items':ref('Resource')},'limit':{'const':500},'priority_model':{'const':'severity-weight-times-asset-criticality'}}, ['items','limit','priority_model'])
 schemas.update({
     'AccessPolicy': obj({'groups': {'type':'array','minItems':1,'maxItems':50,'uniqueItems':True,
@@ -197,6 +212,14 @@ endpoint('responses/{id}/cancel','post','Отмена инициатором и�
 endpoint('posture/imports','post','Атомарный импорт 1–100 находок','FindingImport','FindingImportResult')
 endpoint('posture/findings','get','Находки в доступном scope по приоритету',response='FindingList')
 endpoint('posture/findings/{id}/workflow','post','Состояние и план исправления','FindingWorkflow','Resource',version=True)
+for route,request,label in [('cmdb','CMDBBinding','CMDB привязки'),('feeds','CVEFixture','Локальные CVE fixtures'),('scans','SBOMScanInput','Импортированные SBOM')]:
+    path='posture/'+route
+    endpoint(path,'get',label+' (метаданные)',response='SBOMRecordList')
+    paths['/api/v1/'+path]['get']['parameters']=[
+        {'name':'after','in':'query','schema':{'type':'string','maxLength':200}},
+        {'name':'limit','in':'query','schema':{'type':'integer','minimum':1,'maximum':50,'default':50}}]
+    endpoint(path,'post',label+' (неизменяемые записи)',request,'SBOMScanReceipt' if route=='scans' else 'Resource')
+    endpoint(path+'/{id}','get',label+' (документ и происхождение)',response='Resource')
 endpoint('responses/{id}/approvals','post','Независимый голос согласования','Empty',version=True)
 endpoint('evidence/export','get','Экспорт без цифровой подписи',response='Bundle')
 endpoint('session','post','Лабораторный вход','SessionInput','Session',anonymous=True)

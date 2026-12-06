@@ -1,4 +1,4 @@
-# Матрица реализации 0.11.3
+# Матрица реализации 0.12.0
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -17,7 +17,7 @@
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows, test_sbom_cmdb_fixture_immutable_idempotent_and_isolated, test_sbom_scope_stale_version_and_page, test_09_pg_sbom_reconciliation_and_provenance |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another, test_capacity_concurrent_tenant_and_restart |
@@ -142,21 +142,21 @@
 | RSP-013 | not_implemented |  |
 | RSP-014 | not_implemented |  |
 | RSP-015 | not_implemented |  |
-| VUL-001 | partial_lab | test_posture_import_atomic_and_idempotent, test_posture_conflicting_observation_rolls_back |
+| VUL-001 | partial_lab | test_posture_import_atomic_and_idempotent, test_posture_conflicting_observation_rolls_back, test_sbom_exact_match_and_repeated_cross_format_observation, test_sbom_concurrent_duplicate_restart_stale_and_conflicting_replay |
 | VUL-002 | not_implemented |  |
-| VUL-003 | not_implemented |  |
-| VUL-004 | not_implemented |  |
-| VUL-005 | not_implemented |  |
+| VUL-003 | partial_lab | test_sbom_feed_revision_freshness_and_validation |
+| VUL-004 | partial_lab | test_sbom_parse_formats_and_nested_components, test_sbom_reject_ambiguous_and_unsupported_documents, test_sbom_tampered_provenance_blocks_review |
+| VUL-005 | partial_lab | test_sbom_exact_match_and_repeated_cross_format_observation, test_sbom_absence_unknown_mixed_versions_and_no_auto_fix |
 | VUL-006 | not_implemented |  |
 | VUL-007 | not_implemented |  |
-| VUL-008 | partial_lab | test_posture_fixed_requires_same_asset_evidence, test_posture_plan_requires_date_and_owner |
-| VUL-009 | not_implemented |  |
+| VUL-008 | partial_lab | test_posture_fixed_requires_same_asset_evidence, test_posture_plan_requires_date_and_owner, test_sbom_confirm_independent_review_and_reopen, test_sbom_confirmation_requires_fresh_scan_after_plan_and_evidence |
+| VUL-009 | partial_lab | test_sbom_exact_match_and_repeated_cross_format_observation, test_sbom_confirm_independent_review_and_reopen |
 | VUL-010 | not_implemented |  |
 | VUL-011 | not_implemented |  |
-| VUL-012 | partial_lab | test_posture_stale_and_invalid_transition, test_posture_terminal_decisions_require_lead |
+| VUL-012 | partial_lab | test_posture_stale_and_invalid_transition, test_posture_terminal_decisions_require_lead, test_sbom_confirm_independent_review_and_reopen, test_sbom_tampered_provenance_blocks_review |
 | VUL-013 | not_implemented |  |
 | VUL-014 | not_implemented |  |
-| INT-001 | partial_lab | test_contract_routes, test_gateway_contract |
+| INT-001 | partial_lab | test_contract_routes, test_gateway_contract, test_sbom_http_routes_and_csrf |
 | INT-002 | not_implemented |  |
 | INT-003 | not_implemented |  |
 | INT-004 | not_implemented |  |

@@ -1,4 +1,4 @@
-"""Local finding intake and audited remediation; scanner claims are not independently verified."""
+"""Local finding intake, SBOM reconciliation and audited lab remediation."""
 from datetime import date, datetime, timezone
 import heapq
 import uuid
@@ -21,6 +21,8 @@ TRANSITIONS = {
 class Posture:
     def __init__(self, store):
         self.store = store
+        from .sbom import SBOM
+        self.sbom = SBOM(store)
 
     def ingest(self, p, body):
         self.store.authorize(p, 'publish')  # Full admin/lead; scanner source is a declared label, not an identity.
@@ -92,7 +94,7 @@ class Posture:
 
     def update(self, p, object_id, body, version):
         self.store.authorize(p, 'case')
-        exact_fields(body, ['status', 'owner', 'due_date', 'reason', 'evidence_id'], ['status', 'owner', 'due_date', 'reason'])
+        exact_fields(body, ['status', 'owner', 'due_date', 'reason', 'evidence_id', 'verification_scan_id'], ['status', 'owner', 'due_date', 'reason'])
         status, owner, reason = text_field(body, 'status'), text_field(body, 'owner'), text_field(body, 'reason', 2000)
         require(status in TRANSITIONS)
         require(not policy_of(p)['assigned_only'] or owner == p['subject'], 'forbidden', 'Доступ только к своим назначениям', 403)
@@ -124,9 +126,20 @@ class Posture:
                 case = self.store.get(db, p, 'cases', evidence['case_id'])
                 alert = self.store.get(db, p, 'alerts', case['alert_id'])
                 require(alert['asset_id'] == finding['asset_id'], 'scope_mismatch', 'Доказательство относится к другому активу', 422)
+            confirmation=None
             if status == 'fixed':
                 require(evidence_id is not None, 'missing_evidence', 'Нужно доказательство проверки исправления', 422)
-            finding['history'].append({'time': utc(), 'actor': p['subject'], 'from': finding['status'], 'to': status,
-                                       'reason': reason, 'owner': owner, 'due_date': due, 'evidence_id': evidence_id})
+                if finding.get('origin')=='sbom':
+                    confirmation=self.sbom.confirm(db,p,finding,evidence,body.get('verification_scan_id'),owner)
+            require('verification_scan_id' not in body or confirmation is not None,
+                    'invalid_request','ID скана применяется только для подтверждения SBOM-находки')
+            history={'time': utc(), 'actor': p['subject'], 'from': finding['status'], 'to': status,
+                     'reason': reason, 'owner': owner, 'due_date': due, 'evidence_id': evidence_id}
+            if finding.get('origin')=='sbom':
+                finding.update(fix_confirmation=confirmation,
+                    verification='independent-lab-review-unverified-source' if confirmation else 'sbom-fixture-match-unverified')
+                if confirmation:
+                    history['fix_confirmation']=confirmation
+            finding['history'].append(history)
             finding.update(status=status, owner=owner, due_date=due, evidence_id=evidence_id, version=version+1)
             return self.store.put(db, p, 'findings', finding, 'finding.updated')

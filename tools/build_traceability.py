@@ -96,6 +96,17 @@ PARTIAL['INT-005'].extend(['test_search_window_budget_hidden_prefix_and_cursor',
 PARTIAL['SCA-003'].extend(['test_batch_reads_rules_once_and_keeps_order',
                            'test_search_window_budget_hidden_prefix_and_cursor'])
 
+# v0.12.0: offline fixtures and conservative SBOM subset, never formal acceptance.
+PARTIAL['VUL-001'].extend(['test_sbom_exact_match_and_repeated_cross_format_observation','test_sbom_concurrent_duplicate_restart_stale_and_conflicting_replay'])
+PARTIAL['VUL-003']=['test_sbom_feed_revision_freshness_and_validation']
+PARTIAL['VUL-004']=['test_sbom_parse_formats_and_nested_components','test_sbom_reject_ambiguous_and_unsupported_documents','test_sbom_tampered_provenance_blocks_review']
+PARTIAL['VUL-005']=['test_sbom_exact_match_and_repeated_cross_format_observation','test_sbom_absence_unknown_mixed_versions_and_no_auto_fix']
+PARTIAL['VUL-008'].extend(['test_sbom_confirm_independent_review_and_reopen','test_sbom_confirmation_requires_fresh_scan_after_plan_and_evidence'])
+PARTIAL['VUL-009']=['test_sbom_exact_match_and_repeated_cross_format_observation','test_sbom_confirm_independent_review_and_reopen']
+PARTIAL['VUL-012'].extend(['test_sbom_confirm_independent_review_and_reopen','test_sbom_tampered_provenance_blocks_review'])
+PARTIAL['TEN-002'].extend(['test_sbom_cmdb_fixture_immutable_idempotent_and_isolated','test_sbom_scope_stale_version_and_page','test_09_pg_sbom_reconciliation_and_provenance'])
+PARTIAL['INT-001'].append('test_sbom_http_routes_and_csrf')
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]

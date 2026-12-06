@@ -306,11 +306,11 @@ class Handler(BaseHTTPRequestHandler):
             log.error('OIDC callback failed: %s',self.request_id)
             return self.reply(303,b'',{'Location':'/?oidc=failed','Set-Cookie':clear})
 
-    def collection_query(self, numeric=False):
+    def collection_query(self, numeric=False, default=500):
         query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
         require(set(query) <= {'after', 'limit'} and all(len(v) == 1 for v in query.values()))
         after = query.get('after', ['0' if numeric else ''])[0]
-        limit = int(query.get('limit', ['500'])[0])
+        limit = int(query.get('limit', [str(default)])[0])
         return (int(after) if numeric else after, limit)
 
     def dispatch(self):
@@ -425,6 +425,17 @@ class Handler(BaseHTTPRequestHandler):
                 result = s.posture.list(p, *self.collection_query())
             elif tail == ['posture', 'imports'] and self.command == 'POST':
                 result = s.posture.ingest(p, body)
+            elif len(tail)==2 and tail[0]=='posture' and tail[1] in ('cmdb','feeds','scans'):
+                sbom=s.posture.sbom
+                if self.command=='POST':
+                    handler={'cmdb':sbom.register_mapping,'feeds':sbom.register_feed,'scans':sbom.import_scan}[tail[1]]
+                    result=handler(p,body)
+                elif self.command=='GET':
+                    result=sbom.list_records(p,tail[1],*self.collection_query(default=50))
+                else:
+                    raise Problem(404,'not_found','Маршрут не найден')
+            elif len(tail)==3 and tail[0]=='posture' and tail[1] in ('cmdb','feeds','scans') and self.command=='GET':
+                result=s.posture.sbom.record(p,tail[1],tail[2])
             elif len(tail) == 4 and tail[:2] == ['posture', 'findings'] and tail[3] == 'workflow' and self.command == 'POST':
                 result = s.posture.update(p, tail[2], body, self.version())
             elif self.command == 'POST' and tail == ['events', 'ingest']:
