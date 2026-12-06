@@ -1,7 +1,7 @@
 """Operational guardrails for the local storage and HTTP worker.
 
-The admission policy never deletes events, evidence, audits or broker receipts.
-It is an operator-configured guard, not a filesystem reservation or retention job.
+Admission never deletes data. Explicit archived retention is isolated in retention.py.
+These are logical limits, not a filesystem reservation.
 """
 import shutil
 import threading
@@ -9,17 +9,21 @@ import time
 from pathlib import Path
 
 DEFAULT_MAX_STORED_EVENTS = 1_000_000
+DEFAULT_MAX_EVENT_BYTES = 8 * 1024**3
 DEFAULT_MIN_FREE_BYTES = 64 * 1024 * 1024
 MIB = 1024 * 1024
 
 
 class Capacity:
     def __init__(self, path=None, *, max_stored_events=DEFAULT_MAX_STORED_EVENTS,
-                 min_free_bytes=DEFAULT_MIN_FREE_BYTES):
+                 min_free_bytes=DEFAULT_MIN_FREE_BYTES, max_event_bytes=DEFAULT_MAX_EVENT_BYTES):
         if type(max_stored_events) is not int or not 1 <= max_stored_events <= 100_000_000:
             raise ValueError('max-stored-events: 1–100000000')
         if type(min_free_bytes) is not int or min_free_bytes < MIB:
             raise ValueError('min-free-bytes: минимум 1 МиБ')
+        if type(max_event_bytes) is not int or not MIB <= max_event_bytes <= 1024**5:
+            raise ValueError('max-event-bytes: минимум 1 МиБ, максимум 1 ПиБ')
+        self.max_event_bytes = max_event_bytes
         self.max_stored_events = max_stored_events
         self.min_free_bytes = min_free_bytes
         self.directory = Path(path).resolve().parent if path is not None else None
@@ -41,9 +45,14 @@ class Capacity:
         from .core import require
         # Called inside the same serialized writer transaction AFTER provisional inserts.
         # All states (including processed and DLQ) count; duplicate-only batches skip it.
-        count = db.execute('SELECT COUNT(*) FROM events WHERE tenant=?', (tenant,)).fetchone()[0]
-        require(count <= self.max_stored_events, 'storage_capacity',
-                'Лимит сохранённых событий исчерпан; история не удалена', 429)
+        usage = self.usage(db,tenant)
+        require(usage['events'] <= self.max_stored_events and usage['event_bytes'] <= self.max_event_bytes,
+                'storage_capacity', 'Лимит количества или байтов событий исчерпан; история не удалена', 429)
+
+    @staticmethod
+    def usage(db,tenant):
+        row=db.execute('SELECT events,event_bytes FROM retention_usage WHERE tenant=?',(tenant,)).fetchone()
+        return dict(row) if row else {'events':0,'event_bytes':0}
 
 
 class WorkerMonitor:

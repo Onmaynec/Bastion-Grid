@@ -7,7 +7,7 @@ from pathlib import Path
 from .policy import DEFAULT_POLICY
 from .backup import snapshot
 
-CURRENT_SCHEMA = 6
+CURRENT_SCHEMA = 7
 
 
 def migrate(db):
@@ -114,6 +114,43 @@ def migrate(db):
                 db.execute('UPDATE events SET envelope_digest=? WHERE seq=?',
                            (hashlib.sha256(row['body'].encode()).hexdigest(), row['seq']))
             db.execute('INSERT INTO schema_version VALUES(6)')
+            version = 6
+        if version == 6:
+            statements = [
+                "CREATE TABLE retention_policy(tenant TEXT PRIMARY KEY,version INTEGER NOT NULL CHECK(version>=1),"
+                "events_days INTEGER NOT NULL CHECK(events_days BETWEEN 0 AND 3650),"
+                "audit_delivery_days INTEGER NOT NULL CHECK(audit_delivery_days BETWEEN 0 AND 3650))",
+                "CREATE TABLE retention_holds(tenant TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('tenant','asset','event')),"
+                "resource TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),version INTEGER NOT NULL CHECK(version>=1),"
+                "reason TEXT NOT NULL,PRIMARY KEY(tenant,scope,resource))",
+                "CREATE INDEX retention_active_holds ON retention_holds(tenant,active,scope,resource)",
+                "CREATE TABLE retention_archives(tenant TEXT NOT NULL,id TEXT NOT NULL,stream TEXT NOT NULL CHECK(stream IN ('event','audit')),"
+                "sha256 TEXT NOT NULL,checkpoint_seq INTEGER NOT NULL,checkpoint_hash TEXT NOT NULL,checkpoint_digest TEXT NOT NULL,"
+                "policy_version INTEGER NOT NULL,row_count INTEGER NOT NULL CHECK(row_count BETWEEN 1 AND 100),created_at TEXT NOT NULL,"
+                "PRIMARY KEY(tenant,id))",
+                "CREATE TABLE retention_tombstones(tenant TEXT NOT NULL,stream TEXT NOT NULL CHECK(stream IN ('event','audit')),"
+                "seq INTEGER NOT NULL CHECK(seq>0),source_id TEXT NOT NULL,event_id TEXT NOT NULL,digest TEXT NOT NULL,archive_id TEXT NOT NULL,"
+                "PRIMARY KEY(tenant,stream,seq),FOREIGN KEY(tenant,archive_id) REFERENCES retention_archives(tenant,id),"
+                "CHECK((stream='event' AND source_id<>'' AND event_id<>'' AND length(digest)=64) OR "
+                "(stream='audit' AND source_id='' AND event_id='' AND digest='')))",
+                "CREATE UNIQUE INDEX retention_event_identity ON retention_tombstones(tenant,source_id,event_id) WHERE stream='event'",
+                "CREATE INDEX retention_event_age ON events(tenant,accepted_at,seq) WHERE processed=1 AND work_state='done'",
+                "CREATE INDEX retention_detection_reference ON detections(tenant,event_seq)",
+                "CREATE INDEX retention_alert_reference ON objects(tenant,CAST(json_extract(body,'$.event_seq') AS TEXT)) WHERE kind='alerts'",
+                "CREATE TABLE retention_usage(tenant TEXT PRIMARY KEY,events INTEGER NOT NULL CHECK(events>=0),"
+                "event_bytes INTEGER NOT NULL CHECK(event_bytes>=0))",
+                "INSERT INTO retention_usage SELECT tenant,COUNT(*),SUM(length(CAST(body AS BLOB))) FROM events GROUP BY tenant",
+                "CREATE TRIGGER retention_usage_insert AFTER INSERT ON events BEGIN "
+                "INSERT INTO retention_usage VALUES(NEW.tenant,1,length(CAST(NEW.body AS BLOB))) ON CONFLICT(tenant) DO UPDATE SET "
+                "events=events+1,event_bytes=event_bytes+excluded.event_bytes; END",
+                "CREATE TRIGGER retention_usage_delete AFTER DELETE ON events BEGIN "
+                "UPDATE retention_usage SET events=events-1,event_bytes=event_bytes-length(CAST(OLD.body AS BLOB)) WHERE tenant=OLD.tenant; END",
+                "CREATE TRIGGER retention_usage_update AFTER UPDATE OF body ON events BEGIN "
+                "UPDATE retention_usage SET event_bytes=event_bytes+length(CAST(NEW.body AS BLOB))-length(CAST(OLD.body AS BLOB)) WHERE tenant=OLD.tenant; END",
+                "INSERT INTO schema_version VALUES(7)",
+            ]
+            for statement in statements:
+                db.execute(statement)
         db.commit()
     except BaseException:
         db.rollback()

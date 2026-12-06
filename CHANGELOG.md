@@ -1,5 +1,12 @@
 # История изменений
 
+## 0.12.1 — Retention & Storage Management
+
+- Opt-in policy по классам событий и доставленного audit ledger; legal hold tenant/asset/event, dry-run, архив с SHA-256 и проверяемым checkpoint, явный prune (#22).
+- Защищены связанные события, unfinished delivery и исходный audit/evidence/SBOM. Tombstones сохраняют sequence/digest и дедупликацию; очистка атомарна и повторяемая.
+- Count/UTF-8 bytes активных событий в транзакционных счётчиках, настраиваемый cap, мониторинг в консоли; SQLite 7 / PostgreSQL 005, safe import и RLS.
+- 14 дополнительных регрессий, включая нагрузочные batch, rollback, backup/restart, PostgreSQL archive import, no broad DELETE. Не является production retention или физической квотой.
+
 ## 0.12.0 — Posture & SBOM Integration
 
 - Ограниченное подмножество CycloneDX 1.5–1.7 и SPDX 2.3 JSON, CMDB mapping, неизменяемый локальный CVE fixture; валидация точных координат и версий (#40).

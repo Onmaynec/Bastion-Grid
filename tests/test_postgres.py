@@ -31,7 +31,7 @@ class PostgresTests(unittest.TestCase):
         cls.admin = conninfo_to_dict(ADMIN_DSN)
         cls.suffix = uuid.uuid4().hex[:12]
         cls.database = 'bg_test_'+cls.suffix
-        cls.roles = ['bg_a_'+cls.suffix, 'bg_b_'+cls.suffix, 'bg_u_'+cls.suffix]
+        cls.roles = ['bg_a_'+cls.suffix, 'bg_b_'+cls.suffix, 'bg_u_'+cls.suffix, 'bg_r_'+cls.suffix]
         cls.password = uuid.uuid4().hex
         with psycopg.connect(ADMIN_DSN, autocommit=True) as db:
             db.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(cls.database)))
@@ -68,6 +68,7 @@ class PostgresTests(unittest.TestCase):
         cls.addClassCleanup(cls.broker_dir.cleanup)
         bind(cls.db_admin,'alpha',cls.roles[0])
         bind(cls.db_admin,'beta',cls.roles[1])
+        bind(cls.db_admin,'retention-qa',cls.roles[3])
 
     @classmethod
     def cleanup(cls):
@@ -210,7 +211,7 @@ class PostgresTests(unittest.TestCase):
         # All core tables are protected even without application tenant predicates.
         from bastion.pg_import import TABLES
         with self.psycopg.connect(self.dsn[0]) as db:
-            for table in (*TABLES,'tenant_counters','outbox'):
+            for table in (*TABLES,'tenant_counters','outbox','retention_usage'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM bastion.{table} WHERE tenant=%s',('beta',)).fetchone(),table)
                 self.assertTrue(all(row[0]=='alpha' for row in db.execute(f'SELECT DISTINCT tenant FROM bastion.{table}')),table)
                 flags = db.execute("SELECT relrowsecurity,relforcerowsecurity FROM pg_class c JOIN pg_namespace n "
@@ -532,6 +533,81 @@ class PostgresTests(unittest.TestCase):
                 other.record(beta,route,id_)
             self.assertEqual(failure.exception.status,404)
         self.assertTrue(verify(store.export(operator))['valid'])
+
+    def test_10_pg_retention_import_and_scoped_prune(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        from bastion.pg_import import import_tenant
+        from bastion.postgres import PostgresStore
+        from bastion.outbox import Dispatcher, JournalBroker
+        tenant='retention-qa'
+        p={'tenant':tenant,'subject':'retention-fixture','role':'admin'}
+        old=datetime.fromtimestamp(time.time()-172800,timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            source=Store(root/'source.sqlite3')
+            source.identity(tenant,'operator','admin')
+            source.retention.configure(p,events_days=1,audit_delivery_days=1,version=0,reason='test policy')
+            with patch('bastion.core.utc',return_value=old):
+                asset=source.create_asset(p,{'hostname':'retention-fixture','os':'Linux'})
+                event={'event_id':'old','source_id':'retention-source','asset_id':asset['id'],
+                       'event_time':old,'schema_version':1,'attributes':{'event_type':'routine'}}
+                original=source.ingest(p,{'events':[event]})['accepted'][0]
+            source.process()
+            with source.tx() as db:db.execute('UPDATE events SET accepted_at=? WHERE tenant=?',(time.time()-172800,tenant))
+            broker=JournalBroker(root/'broker.sqlite',tenant)
+            Dispatcher(source,tenant,broker).run()
+            for stream in ('event','audit'):
+                file=root/(stream+'.json')
+                receipt=source.retention.archive(p,stream,file)
+                source.retention.prune(p,file,receipt['sha256'],'verified copy')
+            status=source.retention.status(p)
+            before=source.export(p)
+            target=PostgresStore(self.dsn[3],tenant,pool_size=4)
+            self.addCleanup(target.close)
+            self.assertTrue(import_tenant(source.path,target)['verified'])
+            self.assertEqual(target.retention.status(p),status)
+            self.assertEqual(target.export(p),before)
+            self.assertEqual(target.ingest(p,{'events':[event]})['duplicates'],[original])
+            self.assertEqual(Dispatcher(target,tenant,broker).status(),Dispatcher(source,tenant).status())
+            new=event|{'event_id':'new'}
+            with patch('bastion.core.utc',return_value=old):
+                seq=target.ingest(p,{'events':[new]})['accepted'][0]
+            self.assertGreater(seq,original)
+            target.process()
+            with target.tx() as db:db.execute('UPDATE events SET accepted_at=? WHERE tenant=?',(time.time()-172800,tenant))
+            Dispatcher(target,tenant,broker).run()
+            file=root/'pg.json'
+            archive=target.retention.archive(p,'event',file)
+            target.retention.hold(p,'event',str(seq),active=True,version=0,reason='preserve')
+            with self.assertRaises(Problem):target.retention.prune(p,file,archive['sha256'],'blocked')
+            target.retention.hold(p,'event',str(seq),active=False,version=1,reason='release')
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results=list(pool.map(lambda _:target.retention.prune(p,file,archive['sha256'],'verified'),range(2)))
+            self.assertEqual(sorted(r['deleted'] for r in results),[0,1])
+            self.assertEqual(target.retention.status(p)['usage'],{'events':0,'event_bytes':0})
+            self.assertEqual(target.ingest(p,{'events':[new]})['duplicates'],[seq])
+            afile=root/'pg-audit.json'
+            archive=target.retention.archive(p,'audit',afile)
+            prior=target.export(p)
+            self.assertGreater(target.retention.prune(p,afile,archive['sha256'],'verified')['deleted'],0)
+            self.assertEqual(target.export(p)['audit'][:-1],prior['audit'])
+            self.assertTrue(verify(target.export(p))['valid'])
+            with self.psycopg.connect(self.dsn[3]) as db:
+                for table in ('events','delivery_queue','audit','retention_tombstones'):
+                    with self.assertRaises(self.psycopg.errors.InsufficientPrivilege):
+                        with db.transaction():db.execute(f'DELETE FROM bastion.{table}')
+                with self.assertRaises(self.psycopg.errors.RaiseException):
+                    with db.transaction():db.execute("SELECT bastion.retention_prune('event',%s,%s)",(seq+100,'f'*64))
+            with self.store(0).connect() as db:
+                for table in ('retention_policy','retention_holds','retention_archives','retention_tombstones','retention_usage'):
+                    self.assertIsNone(db.execute(f'SELECT 1 FROM {table} WHERE tenant=?',(tenant,)).fetchone())
+            target.capacity.max_event_bytes=1024**2
+            # A large UTF-8 batch must roll back completely on the bound tenant.
+            with self.assertRaises(Problem) as failure:
+                target.ingest(p,{'events':[event|{'event_id':f'big-{i}','attributes':{'text':'я'*7000}} for i in range(100)]})
+            self.assertEqual(failure.exception.code,'storage_capacity')
+            self.assertEqual(target.retention.status(p)['usage'],{'events':0,'event_bytes':0})
 
 
 if __name__ == '__main__':

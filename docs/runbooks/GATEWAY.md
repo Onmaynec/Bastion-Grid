@@ -4,7 +4,7 @@
 
 ## 1. Обновление и резервные копии
 
-Остановите старые процессы сервера, collector и outbox; сохраните резервную копию БД и защищённую копию журналов/ключей. SQLite обновляется до schema 6, автоматически создаётся snapshot pre-v6. PostgreSQL — `python -m bastion.pg_admin migrate` с admin DSN (004); runtime login переиспользуется. Импорт SQLite 3/4/5/6 сохраняет исходные event/audit seq, checksum, OIDC, а для schema 5/6 также весь delivery ledger и enrollment state.
+Остановите старые процессы сервера, collector и outbox; сохраните резервную копию БД и защищённую копию журналов/ключей. SQLite обновляется до schema 7, автоматически создаётся snapshot pre-v7. PostgreSQL — `python -m bastion.pg_admin migrate` с admin DSN (005); runtime login переиспользуется. Импорт SQLite 3–7 сохраняет исходные event/audit seq, checksum, OIDC, delivery ledger и enrollment state для schema 5+, tombstones и retention policy для schema 7. См. [retention](RETENTION.md): архивы хранятся отдельно, broker не очищается.
 
 Миграция создаёт delivery rows для уже сохранённого audit и событий. Ничего не отправляется самопроизвольно: запуск диспетчера отдельный и явный. При первом запуске исторические данные попадут в указанный журнал, поэтому используйте только синтетические данные и согласованный путь назначения.
 

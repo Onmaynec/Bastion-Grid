@@ -1,4 +1,4 @@
-"""Offline, all-or-nothing SQLite schema 3/4 tenant import with digest verification."""
+"""Offline, all-or-nothing SQLite schema 3–7 tenant import with digest verification."""
 import argparse
 import hashlib
 import json
@@ -17,6 +17,10 @@ TABLES = {
     'sessions': 'token_hash identity_hash csrf expires id created_at last_seen auth_method acr auth_time idle_seconds policy_digest',
     'federated_policy': 'tenant issuer client_id revision digest expires',
     'objects': 'tenant kind id version body',
+    'retention_policy': 'tenant version events_days audit_delivery_days',
+    'retention_holds': 'tenant scope resource active version reason',
+    'retention_archives': 'tenant id stream sha256 checkpoint_seq checkpoint_hash checkpoint_digest policy_version row_count created_at',
+    'retention_tombstones': 'tenant stream seq source_id event_id digest archive_id',
     'events': 'seq tenant source_id event_id event_time body digest processed work_state attempts next_attempt error_code work_revision accepted_at envelope_digest',
     'audit': 'seq tenant body prev_hash hash',
     'idempotency': 'tenant subject operation key digest object_id',
@@ -35,7 +39,7 @@ def read_rows(db, table, tenant, sqlite_source):
     cols = TABLES[table].split()
     if sqlite_source:
         existing = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
-        if not existing and table in ('federated_policy','gateway_collectors','delivery_target','delivery_queue'):
+        if not existing and (table.startswith('retention_') or table in ('federated_policy','gateway_collectors','delivery_target','delivery_queue')):
             return []  # Schema 3 has no federation.
         # Only known optional columns introduced in schema 4 may be defaulted.
         defaults = {'auth_method': "'lab'", 'oidc_issuer':'NULL', 'oidc_sub':'NULL',
@@ -85,13 +89,32 @@ def import_tenant(source_path, store):
         if source.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or source.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('SQLite integrity check failed')
         source_schema = source.execute('SELECT MAX(version) FROM schema_version').fetchone()[0]
-        if source_schema not in (3, 4, 5, CURRENT_SCHEMA):
-            raise ValueError('Upgrade SQLite to schema 3, 4, 5 or 6 before importing')
+        if source_schema not in (3, 4, 5, 6, CURRENT_SCHEMA):
+            raise ValueError('Upgrade SQLite to schema 3–7 before importing')
         if not source.execute('SELECT 1 FROM identities WHERE tenant=?', (tenant,)).fetchone():
             raise ValueError('Source tenant not found')
         checkpoint = validate_evidence(source, tenant)
+        if source_schema>=7:
+            # Neither a live payload nor its regenerated delivery row may
+            # conflict with an archive marker. Preserve original IDs/sequence.
+            for table in ('retention_policy','retention_holds','retention_archives','retention_tombstones','retention_usage'):
+                if not source.execute(f'PRAGMA table_info({table})').fetchall():
+                    raise ValueError('Missing retention table')
+            if source.execute("SELECT 1 FROM retention_tombstones k JOIN events e ON e.tenant=k.tenant "
+                 "AND k.stream='event' AND (e.seq=k.seq OR (e.source_id=k.source_id AND e.event_id=k.event_id)) WHERE k.tenant=? LIMIT 1",(tenant,)).fetchone():
+                raise ValueError('Retired event is still live')
+            if source.execute("SELECT 1 FROM retention_tombstones k JOIN delivery_queue q ON q.tenant=k.tenant AND q.stream=k.stream AND q.seq=k.seq WHERE k.tenant=? LIMIT 1",(tenant,)).fetchone():
+                raise ValueError('Retired delivery is still live')
+            if source.execute("SELECT 1 FROM retention_tombstones k LEFT JOIN audit a ON a.tenant=k.tenant AND a.seq=k.seq WHERE k.tenant=? AND k.stream='audit' AND a.seq IS NULL LIMIT 1",(tenant,)).fetchone():
+                raise ValueError('Retired audit delivery has no source record')
+            if source.execute("SELECT 1 FROM retention_archives a WHERE a.tenant=? AND a.row_count<>(SELECT COUNT(*) FROM retention_tombstones k WHERE k.tenant=a.tenant AND k.archive_id=a.id AND k.stream=a.stream) LIMIT 1",(tenant,)).fetchone():
+                raise ValueError('Retention archive count mismatch')
+            usage=source.execute('SELECT events,event_bytes FROM retention_usage WHERE tenant=?',(tenant,)).fetchone() or (0,0)
+            actual=source.execute('SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM events WHERE tenant=?',(tenant,)).fetchone()
+            if tuple(usage)!=tuple(actual):
+                raise ValueError('Source retention usage mismatch')
         with store.tx() as target:
-            for table in (*TABLES, 'tenant_counters', 'outbox'):
+            for table in (*TABLES, 'tenant_counters', 'outbox','retention_usage'):
                 if target.execute(f'SELECT 1 FROM {table} WHERE tenant=? LIMIT 1', (tenant,)).fetchone():
                     raise ValueError('Target tenant must be empty; no data was changed')
             report = {}
@@ -121,7 +144,14 @@ def import_tenant(source_path, store):
                 report[table] = expected
             for stream in ('events', 'audit'):
                 maximum = target.execute(f'SELECT COALESCE(MAX(seq),0) FROM {stream} WHERE tenant=?', (tenant,)).fetchone()[0]
+                if stream=='events':
+                    retired=target.execute("SELECT COALESCE(MAX(seq),0) FROM retention_tombstones WHERE tenant=? AND stream='event'",(tenant,)).fetchone()[0]
+                    maximum=max(maximum,retired)
                 target.execute('INSERT INTO tenant_counters VALUES(?,?,?)', (tenant, stream, maximum))
+            target_usage=target.execute('SELECT events,event_bytes FROM retention_usage WHERE tenant=?',(tenant,)).fetchone()
+            actual=source.execute('SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM events WHERE tenant=?',(tenant,)).fetchone()
+            if (tuple(target_usage[i] for i in range(2)) if target_usage else (0,0))!=tuple(actual):
+                raise ValueError('Migrated storage usage mismatch')
             if validate_evidence(target, tenant) != checkpoint:
                 raise ValueError('Migration checkpoint mismatch')
             if target.execute('SELECT COUNT(*) FROM outbox WHERE tenant=?', (tenant,)).fetchone()[0] != report['audit']['count']:

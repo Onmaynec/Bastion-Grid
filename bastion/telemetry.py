@@ -165,10 +165,14 @@ class Telemetry:
             oldest = db.execute("SELECT MIN(accepted_at) FROM events WHERE tenant=? AND processed=0 AND work_state<>'dead'",
                                 (p['tenant'],)).fetchone()[0]
             worker = db.execute('SELECT * FROM worker_progress WHERE tenant=?', (p['tenant'],)).fetchone()
+            usage=self.store.capacity.usage(db,p['tenant'])
+            require(usage['events']==sum(counts.values()),'storage_integrity','Счётчик событий повреждён',503)
             return {'counts': {state: counts.get(state, 0) for state in ['pending', 'retry', 'dead', 'done']},
-                    'stored_events': sum(counts.values()),
+                    'stored_events': usage['events'],
+                    'stored_event_bytes': usage['event_bytes'],
                     'capacity': {'max_stored_events': self.store.capacity.max_stored_events,
-                                 'status': 'full' if sum(counts.values()) >= self.store.capacity.max_stored_events else 'available'},
+                                 'max_event_bytes': self.store.capacity.max_event_bytes,
+                                 'status': 'full' if usage['events'] >= self.store.capacity.max_stored_events or usage['event_bytes'] >= self.store.capacity.max_event_bytes else 'available'},
                     'oldest_pending_seconds': max(0, round(time.time()-oldest, 2)) if oldest is not None else None,
                     'worker': {k: worker[k] for k in ['last_attempt', 'last_success', 'last_error_code']} if worker else None,
                     'quotas': self.quotas_in(db, p['tenant']), 'profile': 'local-'+self.store.storage_profile,

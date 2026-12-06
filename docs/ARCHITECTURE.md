@@ -1,6 +1,6 @@
 # Архитектура локального контура
 
-Версия 0.12.0 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
+Версия 0.12.1 реализует сервер с SQLite-БД или PostgreSQL 16+ и отдельный collector с собственной SQLite-очередью (foreground, Windows SCM или systemd). Здесь проверяется согласованность предметной модели. Промышленная архитектура остаётся целью RFP; этот стенд не является её уменьшенным нагрузочным эквивалентом.
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
 
 Входящий batch валидируется до вставок. Затем `BEGIN IMMEDIATE` объединяет вставку событий, обновление наблюдаемого актива и аудит. ACK выдаётся после commit с `synchronous=FULL`; фактическая устойчивость зависит от файловой системы и оборудования. При исключении batch откатывается полностью. Подтверждение не означает, что детекция закончилась.
 
-Дедупликация использует UNIQUE `(tenant, source_id, event_id)`. Совпадающее содержимое возвращает исходную sequence. Отличающееся содержимое с тем же ключом возвращает 409. Записи дедупликации не удаляются: целевое окно и retention ещё не реализованы.
+Дедупликация использует UNIQUE `(tenant, source_id, event_id)`. Совпадающее содержимое возвращает исходную sequence. Отличающееся содержимое с тем же ключом возвращает 409. После retention сохраняется retirement tombstone (tenant/source/event, digest, seq, archive_id), поэтому дедупликация действует и после очистки активного payload. Tombstones не истекают автоматически.
 
 Worker выбирает до 100 готовых событий с чередованием тенантов внутри выборки. С v0.11.3 план разбит на группы до 16 событий. Каждая группа обрабатывается в одной write-транзакции: состояние повторно проверяется под блокировкой, правила загружаются один раз на tenant и не сохраняются после commit. Savepoint откатывает частичные эффекты неудачной детекции; ошибка БД откатывает весь текущий пакет, включая уже выполненные эффекты в нём. Три ошибки переводят событие в dead; промежуточные попытки отложены на 1 и 2 секунды. Ошибки хранилища распространяются вызывающему коду: они не превращают события в poison; ранее подтверждённые пакеты сохраняются. Unique effect key не допускает повторного алерта при retry или двух worker.
 
@@ -69,7 +69,7 @@ Cap ограничивает число строк и размер JSON payload,
 
 ## Учёт находок в 0.7.0
 
-Ручной Posture использует objects(kind=findings); ABI хранения совместим с текущими SQLite 6 / PostgreSQL 004. Стабильный UUID выводится из tenant/source/asset/external_id. Write-транзакция сериализует конкурентные импорты: одинаковое наблюдение возвращается как duplicate, конфликт откатывает весь batch. Наблюдение неизменно, workflow изменяется отдельно с версией и аудитом. Проверка видимости наследует scope актива и assigned_only. Приоритет вычисляется при чтении из severity и текущей критичности актива. Источник является заявленным именем, не authenticated scanner identity; ingest не делает сетевых запросов.
+Ручной Posture использует objects(kind=findings); ABI хранения совместим с SQLite 6 / PostgreSQL 004 и обновлёнными SQLite 7 / PostgreSQL 005. Стабильный UUID выводится из tenant/source/asset/external_id. Write-транзакция сериализует конкурентные импорты: одинаковое наблюдение возвращается как duplicate, конфликт откатывает весь batch. Наблюдение неизменно, workflow изменяется отдельно с версией и аудитом. Проверка видимости наследует scope актива и assigned_only. Приоритет вычисляется при чтении из severity и текущей критичности актива. Источник является заявленным именем, не authenticated scanner identity; ingest не делает сетевых запросов.
 
 
 ## Стабилизация в 0.7.1
@@ -101,7 +101,7 @@ CLI backup открывает существующий источник read-onl
 - Registry встроенных версий 1/2, canonical lineage и атомарный batch. Admission ACK не означает broker ACK.
 - SQLite 5 и PG 003 добавляют gateway_collectors, delivery_target и delivery_queue. INSERT triggers создают delivery row вместе с audit/event, исторические записи backfilled; PG сохраняет immutable audit outbox.
 - Claim/lease → отправка вне source tx → ACK compare-and-set. Дедупликация логических сообщений в отдельном SQLite journal. Lease expiration, bounded retry, DLQ/revision; отсутствие брокера не отменяет ранее принятые события.
-- API/консоль показывают только метаданные очереди. Внешний broker, partition ordering, retention, production PKI отсутствуют. Runbook GATEWAY описывает согласованное восстановление.
+- API/консоль показывают только метаданные очереди. Внешний broker, partition ordering, промышленная retention и production PKI отсутствуют. Runbook GATEWAY описывает согласованное восстановление.
 
 ## Endpoint Collector Reliability (0.11.0)
 
@@ -125,3 +125,12 @@ SQLite 6 / PostgreSQL 004 добавляют SHA-256 envelope; broker ID и audi
 В одной write-транзакции проверяется live principal, неизменяемая CMDB-привязка, ревизия fixture и последовательность наблюдений. Новые виды objects: posture_cmdb, posture_feed, posture_scan (неизменяемые), posture_head (последний скан по tenant/активу/источнику). Для SBOM finding сохраняется отдельный детерминированный UUID по tenant/активу/источнику/PURL без версии/vulnerability_id. Все записи проходят существующий аудит и RLS; новых миграций нет. Документ, нормализованные координаты, хеш, импортёр, время и результаты сверки доступны в карточке скана. Точный повтор не меняет историю. Устаревший scan ID или изменённый payload отклоняются.
 
 Сверка не отождествляет источники. Наличие хотя бы одной affected-версии важнее fixed-кандидата. Отсутствие пакета, неизвестная версия или несовместимая ревизия fixture не являются доказательством исправления. Для перехода fixed сервер повторно вычисляет совпадения исходного и последнего сканов под той же ревизией, проверяет их локальный аудит, CMDB, свежесть, полномочия сторон и evidence. Новый affected-скан переоткрывает fixed; подтверждение остаётся в истории. Все отметки являются локальными утверждениями, не аутентификацией сканера. Нет внешнего trust anchor, range matcher, graph, live CVE or CMDB connector; retention для истории остаётся открытой задачей.
+
+
+## Retention & Storage Management (0.12.1)
+
+SQLite 7 / PostgreSQL 005: retention_policy, retention_holds, retention_archives, retention_tombstones и retention_usage. Триггеры изменяют счётчики live event count/bytes в той же транзакции INSERT/DELETE/UPDATE body; admission проверяет оба ограничения после provisional inserts. Rollback откатывает telemetry counters, queue, audit и usage. SQLite использует autoincrement; PostgreSQL при импорте восстанавливает event counter с учётом заархивированных sequence.
+
+Локальный оператор проходит plan → archive → verify → prune. В read snapshot выбираются до 100 допустимых записей одного класса и полные receipt/payload, вычисляется audit prefix checkpoint. Новый файл записывается эксклюзивно и fsync; архив имеет SHA-256 полного канонического JSON. В write-транзакции повторно проверяются вся цепочка audit и прежняя контрольная точка, текущая версия политики, legal hold, возраст, ссылки, receipt и байтовая идентичность записей. Все маркеры и удаления фиксируются атомарно с записью retention.pruned. PostgreSQL runtime не имеет общего DELETE на events/ledger; tenant-bound SECURITY DEFINER функция проверяет условия и маркер под advisory lock. При импорте маркеры переносятся до audit/events, чтобы trigger не восстановил удалённый ledger.
+
+Audit и его PostgreSQL outbox остаются append-only, evidence/SBOM/cases и связанные события защищены. Срок delivery audit регулирует только done ledger, не исходный audit. Архивы не являются WORM; нет автоматического purge, физического перемещения по storage tiers, гарантии дисковых квот или erasure. Tombstones растут и остаются для дедупликации. [Инструкция](runbooks/RETENTION.md).

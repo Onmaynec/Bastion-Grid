@@ -107,6 +107,20 @@ PARTIAL['VUL-012'].extend(['test_sbom_confirm_independent_review_and_reopen','te
 PARTIAL['TEN-002'].extend(['test_sbom_cmdb_fixture_immutable_idempotent_and_isolated','test_sbom_scope_stale_version_and_page','test_09_pg_sbom_reconciliation_and_provenance'])
 PARTIAL['INT-001'].append('test_sbom_http_routes_and_csrf')
 
+# v0.12.1: conservative opt-in lab retention; not erasure, WORM or physical quotas.
+PARTIAL['TEN-005'].append('test_retention_byte_limit_multibyte_concurrent_load')
+PARTIAL['TEN-006']=['test_retention_opt_in_policy_version_and_permissions']
+PARTIAL['TEN-010']=['test_retention_hold_revalidated_at_prune_and_release_cas','test_retention_protects_pending_dead_linked_and_young_events']
+PARTIAL['STO-003']=['test_retention_prune_archive_receipt_duplicate_and_sequence','test_retention_audit_ledger_cleanup_preserves_chain_and_holds']
+PARTIAL['STO-005']=['test_retention_hold_revalidated_at_prune_and_release_cas']
+PARTIAL['GOV-005']=['test_retention_opt_in_policy_version_and_permissions','test_retention_stale_policy_record_and_tampered_archive']
+PARTIAL['NFR-103']=['test_retention_cli_archive_verify_and_explicit_prune','test_retention_checkpoint_detects_tampered_prefix_and_tail','test_retention_transaction_rolls_back_after_delete_and_archive_reusable']
+PARTIAL['OPS-009'].extend(['test_retention_migration_v6_and_backup_preserve_counters','test_10_pg_retention_import_and_scoped_prune'])
+PARTIAL['TEN-002'].extend(['test_retention_concurrent_prune_ingest_and_tenant_isolation','test_10_pg_retention_import_and_scoped_prune'])
+PARTIAL['ING-004'].append('test_retention_prune_archive_receipt_duplicate_and_sequence')
+PARTIAL['OPS-012'].extend(['test_retention_byte_limit_multibyte_concurrent_load','test_retention_transaction_rolls_back_after_delete_and_archive_reusable'])
+PARTIAL['GOV-002'].append('test_retention_checkpoint_detects_tampered_prefix_and_tail')
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]
