@@ -22,6 +22,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-oidc.txt
       - run: python -m unittest discover -s tests -v
+      - name: Synthetic scalability benchmark
+        run: python -m tools.benchmark_scalability --events 400 --repeats 1
       - name: Native collector service recovery (disposable runner)
         run: python -m tools.collector_service_smoke
       - run: python -m compileall -q bastion tools tests

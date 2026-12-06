@@ -23,6 +23,7 @@
 | 0.11.0 Endpoint Collector Reliability | Службы Windows/Linux, управляемый жизненный цикл, зашифрованный spool, локальная диагностика и безопасное обновление | Обновление без потери очереди, recovery, тесты ОС; удалённое выполнение не включать |
 | 0.11.1 Reliability & Security Hardening | IAM recovery, integrity, budgets, collector, dashboard, packaging, QA | Регрессии 15 задач аудита, зелёный CI и local-lab release |
 | 0.11.2 Operational Resilience | Liveness/readiness, bounded HTTP, worker heartbeat, защитные лимиты хранилища | Регрессии #29, #30; частичный этап #22, без удаления истории |
+| 0.11.3 Performance & Scalability | Пакетный detector, транзакционный кеш правил, оконное чтение с ABAC | Регрессии #27, #31; синтетический benchmark, не production SLO |
 | 0.12.0 Posture & SBOM Integration | SBOM, CMDB, webhooks, CVE feed, сверка сканов | Импорт стандартных форматов, reconciliation и подтверждение исправлений |
 | OMEGA P4–P8 | Graph/hunting, NDR, cloud/Kubernetes/identity, OT/email/TI, SOAR, UEBA/ML | Изолированные модули, replay, safety и privacy gates |
 | OMEGA P9–P10 | Region federation, fencing, KMS grants, supply chain, compliance | DR game days, residency, signed provenance |

@@ -189,10 +189,10 @@ class TelemetryTests(CoreTests):
     def test_poison_event_does_not_rollback_healthy_event(self):
         self.s.ingest(self.admin, {'events': [self.event(1), self.event(2)]})
         original = self.s.detect_event
-        def faulty(db, row):
+        def faulty(db, row, **kwargs):
             if row['event_id'] == 'e1':
                 raise ValueError('sensitive exception content')
-            return original(db, row)
+            return original(db, row, **kwargs)
         with patch.object(self.s, 'detect_event', side_effect=faulty):
             self.assertEqual(self.s.process(), 1)
         health = self.s.telemetry.health(self.admin)
@@ -219,8 +219,8 @@ class TelemetryTests(CoreTests):
         rule = self.rule()
         self.s.publish(self.p['lead1'], rule['id'], 1)
         original = self.s.detect_event
-        def fail_after_effect(db, row):
-            original(db, row)
+        def fail_after_effect(db, row, **kwargs):
+            original(db, row, **kwargs)
             raise ValueError('rollback partial effects')
         row = self.dead(fail_after_effect)
         self.assertEqual(self.s.list(self.admin, 'alerts'), [])

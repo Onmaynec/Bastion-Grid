@@ -1,10 +1,10 @@
-## BASTION GRID 0.11.2 — Operational Resilience
+## BASTION GRID 0.11.3 — Performance & Scalability
 
-- Раздельные liveness/readiness, контроль heartbeat worker, БД, возраста очереди и резерва диска (#29).
-- Основной HTTP: ограничение активных соединений, bounded backlog, общий rate budget, абсолютный deadline сокета, лимит заголовков и однозначный Content-Length, безопасное завершение (#30).
-- Первый этап #22: лимит сохранённых событий на tenant (SQLite/PG), атомарный отказ при заполнении, минимальный резерв SQLite. История и legal hold не удаляются.
-- Обновлены CLI, OpenAPI, интерфейс телеметрии и эксплуатационные инструкции. Схемы SQLite 6 / PostgreSQL 004 и совместимость evidence v1/v2 сохранены.
+- Пакетная обработка до 16 событий, транзакционный кеш опубликованных правил по tenant, однократная оценка составных предикатов (#27).
+- Savepoint изолирует ошибку отдельного события; проблема хранилища откатывает весь текущий пакет. Конкурентные worker повторно проверяют состояние перед эффектами, сохраняют unique detection key и порядок непрерывно готовых событий.
+- Оконные выборки до 128 кандидатов и групповые запросы связанных объектов: поиск, коллекции, обзор, Posture (#31). Сохраняются tenant scope, ABAC, курсоры и read snapshot.
+- Добавлены структурные проверки количества запросов, тесты rollback, concurrency, свежести правил и PostgreSQL. [Воспроизводимый benchmark](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/PERFORMANCE.md).
 
-[Руководство эксплуатации](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/OPERATIONS.md) · [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues)
+[Полный отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.11.3.md) · [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues)
 
-Лабораторный prerelease. Остановите старые процессы, сделайте backup, настройте одинаковый storage cap для сервера и gateway; повторное init не требуется. Production TLS, HA/DR, полнофункциональная retention и исполнение действий на устройствах не включены.
+Лабораторный prerelease. Схемы SQLite 6 / PostgreSQL 004, HTTP API и evidence v1/v2 не изменены. Остановите старые процессы, сделайте backup и обновите код без повторного init. SQLite по-прежнему имеет один writer; PostgreSQL сохраняет сериализацию внутри tenant. Измерения на синтетических данных не являются production SLO. Retention, HA/DR и production deployment остаются открытыми задачами.

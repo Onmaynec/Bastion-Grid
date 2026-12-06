@@ -1,5 +1,5 @@
 {
-  "release": "0.11.2",
+  "release": "0.11.3",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -39,7 +39,9 @@
       "tests": [
         "test_asset_group_and_sensitivity_filter",
         "test_assigned_only_cases_and_related_objects",
-        "test_oidc_real_code_exchange_and_policy"
+        "test_oidc_real_code_exchange_and_policy",
+        "test_nested_scope_windows_match_single_object_checks",
+        "test_visibility_uses_one_snapshot_but_not_cross_request_cache"
       ],
       "accepted": false
     },
@@ -128,7 +130,9 @@
         "test_03_rls_and_outbox",
         "test_all_pages_and_scope",
         "test_outbox_concurrent_workers_and_tenant_binding",
-        "test_07_pg_gateway_and_delivery"
+        "test_07_pg_gateway_and_delivery",
+        "test_batch_cache_isolated_by_tenant_and_round_robin",
+        "test_08_pg_parallel_batches_and_scoped_windows"
       ],
       "accepted": false
     },
@@ -572,7 +576,8 @@
       "status": "partial_lab",
       "tests": [
         "test_poison_event_does_not_rollback_healthy_event",
-        "test_outbox_poison_does_not_block_healthy"
+        "test_outbox_poison_does_not_block_healthy",
+        "test_storage_failure_rolls_back_current_batch"
       ],
       "accepted": false
     },
@@ -582,7 +587,8 @@
       "tests": [
         "test_search_cursor_and_filter",
         "test_search_half_open_timezone_range",
-        "test_filtered_cursor_has_no_duplicates"
+        "test_filtered_cursor_has_no_duplicates",
+        "test_search_window_budget_hidden_prefix_and_cursor"
       ],
       "accepted": false
     },
@@ -758,7 +764,10 @@
       "id": "DET-010",
       "status": "partial_lab",
       "tests": [
-        "test_detection_restart_exact_logical_effect"
+        "test_detection_restart_exact_logical_effect",
+        "test_batch_reads_rules_once_and_keeps_order",
+        "test_batch_cache_fresh_after_publish_between_commits",
+        "test_concurrent_batches_do_not_duplicate_or_reorder"
       ],
       "accepted": false
     },
@@ -1117,7 +1126,9 @@
         "test_search_cursor_and_filter",
         "test_all_pages_and_scope",
         "test_findings_priority_pages",
-        "test_identity_pages"
+        "test_identity_pages",
+        "test_search_window_budget_hidden_prefix_and_cursor",
+        "test_nested_scope_windows_match_single_object_checks"
       ],
       "accepted": false
     },
@@ -3227,7 +3238,9 @@
       "id": "SCA-003",
       "status": "partial_lab",
       "tests": [
-        "test_10000_scoped_reads"
+        "test_10000_scoped_reads",
+        "test_batch_reads_rules_once_and_keeps_order",
+        "test_search_window_budget_hidden_prefix_and_cursor"
       ],
       "accepted": false
     },

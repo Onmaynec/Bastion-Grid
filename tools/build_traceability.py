@@ -81,6 +81,21 @@ PARTIAL['OPS-007']=['test_idle_heartbeat_and_worker_failure_recovery',
 PARTIAL['OPS-012']=['test_disk_guard_does_not_remove_history_or_spend_quota',
                     'test_storage_capacity_atomic_batch_and_duplicate','test_readiness_storage_queue_and_disk_degradation']
 
+# v0.11.3: bounded local batches and snapshot-scoped query regressions.
+PARTIAL['DET-010'].extend(['test_batch_reads_rules_once_and_keeps_order',
+                           'test_batch_cache_fresh_after_publish_between_commits',
+                           'test_concurrent_batches_do_not_duplicate_or_reorder'])
+PARTIAL['ING-014'].append('test_storage_failure_rolls_back_current_batch')
+PARTIAL['IAM-004'].extend(['test_nested_scope_windows_match_single_object_checks',
+                           'test_visibility_uses_one_snapshot_but_not_cross_request_cache'])
+PARTIAL['ING-015'].append('test_search_window_budget_hidden_prefix_and_cursor')
+PARTIAL['TEN-002'].extend(['test_batch_cache_isolated_by_tenant_and_round_robin',
+                           'test_08_pg_parallel_batches_and_scoped_windows'])
+PARTIAL['INT-005'].extend(['test_search_window_budget_hidden_prefix_and_cursor',
+                           'test_nested_scope_windows_match_single_object_checks'])
+PARTIAL['SCA-003'].extend(['test_batch_reads_rules_once_and_keeps_order',
+                           'test_search_window_budget_hidden_prefix_and_cursor'])
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]
