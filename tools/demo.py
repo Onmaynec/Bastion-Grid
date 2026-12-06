@@ -13,7 +13,10 @@ def main():
     parser.add_argument('--credentials')
     parser.add_argument('--output', default='var/demo-evidence.json')
     args = parser.parse_args()
-    path = Path(args.credentials) if args.credentials else next(Path('var').glob('lab-credentials-*.json'))
+    candidates = sorted(Path('var').glob('lab-credentials-*.json'))
+    if not args.credentials and len(candidates) != 1:
+        parser.error('Укажите --credentials: найдено не ровно одно хранилище ключей')
+    path = Path(args.credentials) if args.credentials else candidates[0]
     credentials = json.loads(path.read_text(encoding='utf-8'))
     def call(who, route, method='GET', body=None, headers=None):
         request = Request(args.url+'/api/v1/'+route, method=method,

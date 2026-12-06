@@ -92,8 +92,27 @@ jobs:
       - run: python -m pip install -r requirements-postgres.txt -r requirements-oidc.txt
       - run: pg_dump --version && pg_restore --version
       - run: python -m unittest discover -s tests -p test_postgres.py -v
+  packaging:
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip wheel --no-deps --wheel-dir dist .
+      - run: |
+          work=$(mktemp -d)
+          python -m pip install --no-deps --target "$work/site" dist/*.whl
+          cd "$work"
+          export PYTHONPATH="$work/site"
+          python -m bastion --version
+          python -m bastion --db standalone.sqlite3 init
+          python -c "from importlib.resources import files; p=files('bastion'); assert (p/'web'/'app.js').is_file(); assert (p/'postgres_migrations'/'004_event_integrity.sql').is_file()"
   release:
-    needs: [test, browser, postgres, dependency-audit]
+    needs: [test, browser, postgres, dependency-audit, packaging]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

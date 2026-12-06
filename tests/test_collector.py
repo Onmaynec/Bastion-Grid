@@ -111,11 +111,12 @@ class CollectorTests(unittest.TestCase):
 
     def test_collector_permanent_error_requires_manual_retry(self):
         self.c.sample(); self.c.sample()
-        self.c.flush(send=lambda c,e: (403, {}, None))
+        self.c.flush(limit=1,send=lambda c,e: (403, {}, None))
         self.assertEqual(self.c.status()['blocked'], 1)
-        self.assertEqual(self.c.flush(send=self.ack), 0)
+        self.c = Collector(self.config)
+        self.assertEqual(self.c.flush(send=self.ack), 1)
         self.assertEqual(self.c.retry_blocked(), 1)
-        self.assertEqual(self.c.flush(send=self.ack), 2)
+        self.assertEqual(self.c.flush(send=self.ack), 1)
 
     def test_collector_lost_ack_replays_identical_event(self):
         self.c.sample()

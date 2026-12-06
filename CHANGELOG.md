@@ -1,5 +1,13 @@
 # История изменений
 
+## 0.11.1 — Reliability & Security Hardening
+
+- Изолированная атомарная выдача credentials, безопасное CLI-восстановление lab admin и согласованная live-проверка при чтении (#9, #12, #13, #17).
+- Бюджет повторных batch без роста аудита, проверки граничных дат и server envelope; SQLite 6 / PostgreSQL 004 (#10, #11, #24).
+- Блокированные collector события сохраняются отдельно от очереди доставки; evidence v2 закрепляет audit sequence, совместимость verifier v1 (#14, #16).
+- Полные scoped счётчики dashboard и последние оповещения; корректное присутствие активов (#18, #19).
+- Wheel с package data, стабильный Chromium smoke, обработка disconnect и актуализация эксплуатационных инструкций (#15, #20, #21, #23).
+
 ## 0.11.0 — Endpoint Collector Reliability
 
 - AES-256-GCM для payload, привязка шифротекста к очереди и sequence, отдельный ключ, fail-closed и проверяемая атомарная миграция schema 1 → 2.

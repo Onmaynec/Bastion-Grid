@@ -77,7 +77,7 @@ class ReliabilityTests(unittest.TestCase):
     def test_spool_migration_preserves_sequence_event_and_retry(self):
         legacy=Collector(self.raw);legacy.sample();legacy.sample();legacy.sample()
         legacy.flush(limit=1,send=lambda *_:(200,{'durable':True,'accepted':[1],'duplicates':[]},None))
-        legacy.flush(send=lambda *_:(403,{},None))
+        legacy.flush(limit=1,send=lambda *_:(403,{},None))
         before=self.rows(legacy);counters=legacy.status()['counters']
         with process_lock(self.path):
             self.assertEqual(migrate_spool(self.encrypted),{'schema':2,'migrated_events':2})

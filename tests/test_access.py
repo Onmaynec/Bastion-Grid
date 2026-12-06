@@ -159,7 +159,9 @@ class AccessTests(CoreTests):
     def test_policy_corruption_denies(self):
         for raw in ['invalid JSON', None, '{}', '{"groups":["*"]}']:
             p = dict(self.admin, policy=raw)
-            self.assertEqual(self.s.list(p, 'assets'), [])
+            with self.assertRaises(Problem) as e:
+                self.s.list(p, 'assets')
+            self.assertEqual(e.exception.status, 401)
 
     def test_search_filters_before_page_boundary(self):
         hidden = self.s.create_asset(self.admin, {'hostname': 'hidden', 'os': 'Linux', 'group': 'other'})
@@ -231,7 +233,7 @@ class MigrationTests(unittest.TestCase):
             health = store.telemetry.health(principal)
             self.assertEqual(health['counts']['pending'], 1)
             self.assertEqual(health['counts']['done'], 1)
-            self.assertIn('.pre-v5-', store.migration_backup)
+            self.assertIn('.pre-v6-', store.migration_backup)
             snapshot = sqlite3.connect(store.migration_backup)
             self.assertEqual(snapshot.execute('SELECT MAX(version) FROM schema_version').fetchone()[0], 2)
             snapshot.close()

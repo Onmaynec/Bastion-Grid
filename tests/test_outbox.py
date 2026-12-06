@@ -51,9 +51,10 @@ class OutboxTests(unittest.TestCase):
             db.execute('DROP TRIGGER audit_delivery')
             for table in ('delivery_queue','delivery_target','gateway_collectors'):
                 db.execute('DROP TABLE '+table)
-            db.execute('DELETE FROM schema_version WHERE version=5')
+            db.execute('ALTER TABLE events DROP COLUMN envelope_digest')
+            db.execute('DELETE FROM schema_version WHERE version>=5')
         upgraded=Store(self.root/'core.sqlite')
-        self.assertIn('.pre-v5-',upgraded.migration_backup)
+        self.assertIn('.pre-v6-',upgraded.migration_backup)
         self.assertEqual(Dispatcher(upgraded,'a').status()['counts']['event']['pending'],1)
         with closing(sqlite3.connect(upgraded.migration_backup)) as db:
             self.assertEqual(db.execute('SELECT MAX(version) FROM schema_version').fetchone()[0],4)

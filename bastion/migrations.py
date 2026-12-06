@@ -1,4 +1,5 @@
 """Forward-only migrations; rollback is restore of a pre-upgrade SQLite backup."""
+import hashlib
 import json
 import uuid
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 from .policy import DEFAULT_POLICY
 from .backup import snapshot
 
-CURRENT_SCHEMA = 5
+CURRENT_SCHEMA = 6
 
 
 def migrate(db):
@@ -106,6 +107,13 @@ def migrate(db):
             ]
             for statement in statements:
                 db.execute(statement)
+            version = 5
+        if version == 5:
+            db.execute("ALTER TABLE events ADD COLUMN envelope_digest TEXT NOT NULL DEFAULT ''")
+            for row in db.execute('SELECT seq,body FROM events'):
+                db.execute('UPDATE events SET envelope_digest=? WHERE seq=?',
+                           (hashlib.sha256(row['body'].encode()).hexdigest(), row['seq']))
+            db.execute('INSERT INTO schema_version VALUES(6)')
         db.commit()
     except BaseException:
         db.rollback()

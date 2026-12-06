@@ -75,8 +75,7 @@ class Posture:
             parts = after.split(':', 1)
             require(len(parts) == 2 and parts[0].isdecimal() and int(parts[0]) <= 100 and bool(parts[1]))
             position = (-int(parts[0]), parts[1])
-        with self.store.connect() as db:
-            db.execute('BEGIN')
+        with self.store.read(p) as db:
             def visible():
                 for row in db.execute("SELECT body FROM objects WHERE tenant=? AND kind='findings' ORDER BY id", (p['tenant'],)):
                     obj = json.loads(row['body'])

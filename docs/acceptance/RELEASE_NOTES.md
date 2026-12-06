@@ -1,11 +1,12 @@
-## BASTION GRID 0.11.0 — Endpoint Collector Reliability
+## BASTION GRID 0.11.1 — Reliability & Security Hardening
 
-- AES-256-GCM payload, отдельный ключ, fail-closed, проверенная миграция schema 1 → 2 с сохранением event ID, sequence и состояния повторов.
-- Windows SCM и Linux systemd: явная установка, минимальные привилегии, cooperative stop и ограниченные перезапуски после crash.
-- Локальная диагностика и проверка очереди; подписанный offline update (Ed25519/SHA-256 inventory), staged activation и ручной rollback.
-- Совместимость предыдущей foreground очереди; для службы schema 2 обязательна. Сервер SQLite 5 / PostgreSQL 003 без изменений.
-- CI: Linux/Windows, native service smoke, mTLS encrypted spool, PostgreSQL, Chromium 12 разделов, OIDC, audit и версия.
+- IAM: atomic init, изолированные файлы ключей, локальное recovery без обхода OIDC, проверка полномочий в снимке чтения.
+- Telemetry: отдельный бюджет повторов, отсутствие duplicate-only audit flood, корректные ошибки граничных дат.
+- SQLite 6 / PostgreSQL 004: проверка envelope при доставке; сохранены прежние ID и broker receipts. Evidence v2 связывает audit sequence с checkpoint, v1 verifier совместим.
+- Collector: постоянные ошибки изолируются без потери события, исправные записи продолжают доставляться.
+- SOC UI: полные scoped счётчики и последние шесть алертов; presence unknown/online/stale/offline.
+- CLI wheel проверяется отдельно в CI, стабилизирован Chromium smoke и обработка disconnect.
 
-[Настройка collector](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/COLLECTOR_SERVICE.md).
+[Список задач](https://github.com/Onmaynec/Bastion-Grid/issues) · [Инструкции Local Lab](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/LOCAL_LAB.md)
 
-Лабораторный prerelease: только синтетический loopback heartbeat. Нет production EDR, OS event collection, автоматического rollout, vendor-signed MSI/DEB/RPM, KMS или удалённого исполнения. Не формальная приёмка RFP.
+Патч local-lab: предварительно сохраните резервную копию и ключи, остановите старые процессы, примените миграции без повторного init. Не production EDR, не публичный TLS, не распределённая HA-система; запуск действий на конечных узлах отключён.

@@ -8,7 +8,7 @@ class ContractTests(unittest.TestCase):
     def test_contract_routes(self):
         contract = json.loads(Path('spec/openapi.json').read_text(encoding='utf-8'))
         self.assertEqual(contract['openapi'], '3.1.0')
-        self.assertEqual(sum(len(ops) for ops in contract['paths'].values()), 47)
+        self.assertEqual(sum(len(ops) for ops in contract['paths'].values()), 48)
         for ops in contract['paths'].values():
             for op in ops.values():
                 self.assertTrue('200' in op['responses'] or '303' in op['responses'])

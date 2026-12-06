@@ -18,7 +18,7 @@ schemas = {
                  ['error_code','message','request_id','trace_id','version']),
     'AssetInput': obj({'hostname': S, 'os': S, 'owner': S, 'group': S,
                        'sensitivity': enum('public','internal','confidential','restricted'),
-                       'criticality': {'type':'integer','minimum':1,'maximum':5}}, ['hostname','os']),
+                       'criticality': {'type':'integer','minimum':1,'maximum':5}, 'heartbeat_interval_seconds': {'type':'integer','minimum':5,'maximum':3600,'default':60}}, ['hostname','os']),
     'RuleInput': obj({'name': S, 'field': enum('event_type','outcome','process_name','severity'),
                      'operator': enum('eq','gte','contains'), 'value': {'type':['string','number']},
                      'severity': enum('low','medium','high','critical'), 'technique': {'type':'string','maxLength':40}},
@@ -54,7 +54,7 @@ schemas = {
     'Replay': obj({'rule_id':S,'rule_version':I,'matched_sequences':{'type':'array','items':I},'scanned':I,
                    'dry_run':{'const':True}}, ['rule_id','rule_version','matched_sequences','scanned','dry_run']),
     'Bundle': {'type':'object','required':['format','tenant_id','evidence','audit','checkpoint','signature','trust'],
-               'properties': {'format':{'const':'bastion-evidence-v1'},'tenant_id':S,'evidence':{'type':'array','items':ref('Resource')},
+               'properties': {'format':{'const':'bastion-evidence-v2'},'tenant_id':S,'evidence':{'type':'array','items':ref('Resource')},
                               'audit':{'type':'array','items':{'type':'object'}},'checkpoint':S,'signature':{'type':'null'},
                               'trust':{'const':'unanchored-local-hash-chain'}}},
     'Session': {'type':'object','required':['subject','role','tenant','csrf'],
@@ -180,6 +180,8 @@ for name in ('Collection','FindingList','IdentityList','SessionList','SourceList
         'next_cursor': {'type':['string','integer','null']} if name=='Collection' else {'type':['string','null']}})
     schemas[name]['required'] = list(dict.fromkeys(schemas[name]['required']+['limit','next_cursor']))
 
+schemas['Overview'] = obj({'counts': obj({k: {'type':'integer','minimum':0} for k in ('assets','alerts','open_cases','pending_responses')}, ('assets','alerts','open_cases','pending_responses')), 'recent_alerts': {'type':'array','maxItems':6,'items':ref('Resource')}}, ('counts','recent_alerts'))
+endpoint('overview','get','Полные счётчики видимых объектов и последние шесть оповещений',response='Overview')
 for collection in ['assets','rules','alerts','cases','responses','evidence','audit']:
     endpoint(collection,'get','Список '+collection,response='Collection')
 for path,request in [('assets','AssetInput'),('rules','RuleInput'),('cases','CaseInput'),('responses','ResponseInput'),('evidence','EvidenceInput')]:

@@ -19,6 +19,12 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init', help='Создать лабораторные учётные записи')
     init.add_argument('--tenant', default='northstar-lab')
+    init.add_argument('--credentials-out', help='Новый файл ключей (без перезаписи)')
+    recovery = sub.add_parser('recover-lab-admin', help='Локальное восстановление полного lab admin')
+    recovery.add_argument('--tenant', required=True)
+    recovery.add_argument('--subject', required=True)
+    recovery.add_argument('--reason', required=True)
+    recovery.add_argument('--credentials-out', required=True)
     serve = sub.add_parser('serve', help='Запустить только локальный стенд')
     serve.add_argument('--lab', action='store_true', required=True)
     serve.add_argument('--port', type=int, default=8080)
@@ -83,7 +89,7 @@ def main():
         dsn = os.environ.get('BASTION_POSTGRES_DSN')
         if not dsn or not args.bound_tenant:
             parser.error('PostgreSQL requires BASTION_POSTGRES_DSN and --bound-tenant')
-        if args.command in {'init','revoke','restore-oidc','gateway','gateway-enrollment','outbox'} and args.tenant != args.bound_tenant:
+        if args.command in {'init','revoke','restore-oidc','recover-lab-admin','gateway','gateway-enrollment','outbox'} and args.tenant != args.bound_tenant:
             parser.error('Tenant must match --bound-tenant')
         try:
             from .postgres import PostgresStore
@@ -101,19 +107,17 @@ def main():
 def run_command(args, parser, store):
     if store.migration_backup:
         print(f'Перед миграцией сохранён snapshot: {store.migration_backup}')
-    if args.command == 'init':
-        with store.connect() as db:
-            if db.execute('SELECT 1 FROM identities WHERE tenant=?', (args.tenant,)).fetchone():
-                parser.error('Тенант уже инициализирован; существующие ключи не изменены')
-        credentials = {}
-        for subject, role in [('operator', 'admin'), ('analyst', 'analyst'), ('reviewer-one', 'lead'),
-                              ('reviewer-two', 'lead'), ('auditor', 'auditor'), ('collector', 'collector')]:
-            credentials[subject] = {'role': role, 'token': store.identity(args.tenant, subject, role)}
-        output = Path(args.db).parent / f'lab-credentials-{__import__("hashlib").sha256(args.tenant.encode()).hexdigest()[:12]}.json'
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(credentials, indent=2), encoding='utf-8', newline='\n')
-        output.chmod(0o600)
-        print(f'Ключи на 24 часа: {output}. Вход в UI — ключ operator. Это не production identity.')
+    if args.command in ('init', 'recover-lab-admin'):
+        from .bootstrap import credentials_path, init_lab, recover_lab_admin
+        output = credentials_path(args.db, args.tenant, args.credentials_out)
+        try:
+            if args.command == 'init':
+                init_lab(store, args.tenant, output)
+            else:
+                recover_lab_admin(store, args.tenant, args.subject, args.reason, output)
+        except (Problem, OSError, sqlite3.Error) as error:
+            parser.error(error.message if isinstance(error, Problem) else 'Не удалось сохранить ключи; проверьте назначение и БД')
+        print(f'Ключи на 24 часа: {output}. Это не production identity.')
     elif args.command == 'serve':
         from .server import Server
         federation=None
