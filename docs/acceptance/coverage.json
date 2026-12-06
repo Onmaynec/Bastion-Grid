@@ -1,5 +1,5 @@
 {
-  "release": "0.11.3",
+  "release": "0.12.0",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -132,7 +132,10 @@
         "test_outbox_concurrent_workers_and_tenant_binding",
         "test_07_pg_gateway_and_delivery",
         "test_batch_cache_isolated_by_tenant_and_round_robin",
-        "test_08_pg_parallel_batches_and_scoped_windows"
+        "test_08_pg_parallel_batches_and_scoped_windows",
+        "test_sbom_cmdb_fixture_immutable_idempotent_and_isolated",
+        "test_sbom_scope_stale_version_and_page",
+        "test_09_pg_sbom_reconciliation_and_provenance"
       ],
       "accepted": false
     },
@@ -1004,7 +1007,9 @@
       "status": "partial_lab",
       "tests": [
         "test_posture_import_atomic_and_idempotent",
-        "test_posture_conflicting_observation_rolls_back"
+        "test_posture_conflicting_observation_rolls_back",
+        "test_sbom_exact_match_and_repeated_cross_format_observation",
+        "test_sbom_concurrent_duplicate_restart_stale_and_conflicting_replay"
       ],
       "accepted": false
     },
@@ -1016,20 +1021,29 @@
     },
     {
       "id": "VUL-003",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_sbom_feed_revision_freshness_and_validation"
+      ],
       "accepted": false
     },
     {
       "id": "VUL-004",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_sbom_parse_formats_and_nested_components",
+        "test_sbom_reject_ambiguous_and_unsupported_documents",
+        "test_sbom_tampered_provenance_blocks_review"
+      ],
       "accepted": false
     },
     {
       "id": "VUL-005",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_sbom_exact_match_and_repeated_cross_format_observation",
+        "test_sbom_absence_unknown_mixed_versions_and_no_auto_fix"
+      ],
       "accepted": false
     },
     {
@@ -1049,14 +1063,19 @@
       "status": "partial_lab",
       "tests": [
         "test_posture_fixed_requires_same_asset_evidence",
-        "test_posture_plan_requires_date_and_owner"
+        "test_posture_plan_requires_date_and_owner",
+        "test_sbom_confirm_independent_review_and_reopen",
+        "test_sbom_confirmation_requires_fresh_scan_after_plan_and_evidence"
       ],
       "accepted": false
     },
     {
       "id": "VUL-009",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_sbom_exact_match_and_repeated_cross_format_observation",
+        "test_sbom_confirm_independent_review_and_reopen"
+      ],
       "accepted": false
     },
     {
@@ -1076,7 +1095,9 @@
       "status": "partial_lab",
       "tests": [
         "test_posture_stale_and_invalid_transition",
-        "test_posture_terminal_decisions_require_lead"
+        "test_posture_terminal_decisions_require_lead",
+        "test_sbom_confirm_independent_review_and_reopen",
+        "test_sbom_tampered_provenance_blocks_review"
       ],
       "accepted": false
     },
@@ -1097,7 +1118,8 @@
       "status": "partial_lab",
       "tests": [
         "test_contract_routes",
-        "test_gateway_contract"
+        "test_gateway_contract",
+        "test_sbom_http_routes_and_csrf"
       ],
       "accepted": false
     },

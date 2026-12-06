@@ -490,6 +490,49 @@ class PostgresTests(unittest.TestCase):
                                             (p['tenant'],retry_sequences[0])).fetchone()[0],0)
             self.assertTrue(verify(store.export(p))['valid'])
 
+    def test_09_pg_sbom_reconciliation_and_provenance(self):
+        from test_sbom import stamp, cdx, spdx, feed_fixture
+        store=self.store(0)
+        operator={'tenant':'alpha','subject':'sbom-operator','role':'admin'}
+        reviewer=operator|{'subject':'sbom-reviewer','role':'lead'}
+        store.identity('alpha','sbom-owner','analyst')
+        asset=store.create_asset(operator,{'hostname':'sbom-fixture','os':'Linux'})
+        sbom=store.posture.sbom
+        mapping=sbom.register_mapping(operator,{'namespace':'cmdb-qa','external_id':'sbom-host','asset_id':asset['id']})
+        now=time.time()
+        feed=sbom.register_feed(operator,feed_fixture(now,'pg-fixture'))
+        payload={'mapping_id':mapping['id'],'feed_id':feed['id'],'source':'sbom-scanner',
+                 'scan_id':'pg-1','observed_at':stamp(now-3600),'document':cdx('1.0')}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            receipts=list(pool.map(lambda _:sbom.import_scan(operator,payload),range(2)))
+        self.assertEqual(sorted(r['duplicate'] for r in receipts),[False,True])
+        self.assertEqual(receipts[0]['id'],receipts[1]['id'])
+        f=next(item for item in store.posture.list(operator)['items'] if item['asset_id']==asset['id'])
+        workflow={'owner':'sbom-owner','due_date':'2099-01-01','reason':'Lab remediation'}
+        f=store.posture.update(operator,f['id'],workflow|{'status':'remediation_planned'},f['version'])
+        result=sbom.import_scan(operator,payload|{'scan_id':'pg-2','observed_at':stamp(time.time()+1),'document':spdx('2.0')})
+        self.assertEqual(result['fixed_candidates'],[f['id']])
+        rule=store.rule(operator,{'name':'sbom-case-rule','field':'event_type','operator':'eq','value':'sbom-fixture'})
+        rule=store.publish(reviewer,rule['id'],rule['version'])
+        store.ingest(operator,{'events':[{'event_id':'sbom-qa-event','source_id':'sbom-qa','asset_id':asset['id'],
+            'schema_version':1,'event_time':stamp(now),'attributes':{'event_type':'sbom-fixture'}}]})
+        store.process(limit=1000)
+        alert=next(r for r in store.list(operator,'alerts') if r['rule_id']==rule['id'])
+        case=store.create_case(operator,{'alert_id':alert['id'],'title':'Lab SBOM review','owner':'sbom-owner'},'sbom-case-key')
+        evidence=store.evidence(reviewer,{'case_id':case['id'],'name':'recheck','content':'Lab inventory reviewed'})
+        f=next(item for item in store.posture.list(operator)['items'] if item['id']==f['id'])
+        fixed=store.posture.update(reviewer,f['id'],workflow|{'status':'fixed','evidence_id':evidence['id'],
+            'verification_scan_id':result['id']},f['version'])
+        self.assertEqual(fixed['fix_confirmation']['reviewed_by'],reviewer['subject'])
+        self.assertEqual(sbom.record(operator,'scans',result['id'])['document'],spdx('2.0'))
+        other=self.store(1).posture.sbom
+        beta=operator|{'tenant':'beta'}
+        for route,id_ in [('cmdb',mapping['id']),('feeds',feed['id']),('scans',result['id'])]:
+            with self.assertRaises(Problem) as failure:
+                other.record(beta,route,id_)
+            self.assertEqual(failure.exception.status,404)
+        self.assertTrue(verify(store.export(operator))['valid'])
+
 
 if __name__ == '__main__':
     unittest.main()

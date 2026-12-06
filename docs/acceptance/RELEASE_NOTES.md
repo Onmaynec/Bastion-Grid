@@ -1,10 +1,10 @@
-## BASTION GRID 0.11.3 — Performance & Scalability
+## BASTION GRID 0.12.0 — Posture & SBOM Integration
 
-- Пакетная обработка до 16 событий, транзакционный кеш опубликованных правил по tenant, однократная оценка составных предикатов (#27).
-- Savepoint изолирует ошибку отдельного события; проблема хранилища откатывает весь текущий пакет. Конкурентные worker повторно проверяют состояние перед эффектами, сохраняют unique detection key и порядок непрерывно готовых событий.
-- Оконные выборки до 128 кандидатов и групповые запросы связанных объектов: поиск, коллекции, обзор, Posture (#31). Сохраняются tenant scope, ABAC, курсоры и read snapshot.
-- Добавлены структурные проверки количества запросов, тесты rollback, concurrency, свежести правил и PostgreSQL. [Воспроизводимый benchmark](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/PERFORMANCE.md).
+- Импорт CycloneDX 1.5–1.7 JSON и SPDX 2.3 JSON с точными PURL и версиями, локальная CMDB-привязка и неизменяемый CVE fixture (#40).
+- Сверка последовательных сканов, сохранение исходного канонического JSON, SHA-256 и происхождения; повтор без дублей, stale/conflict отклоняются.
+- Неизвестный или отсутствующий компонент не подтверждает исправление. Для fixed требуется свежий явно исправленный скан с независимым review и evidence того же актива. Новое affected-наблюдение переоткрывает fixed.
+- Девять новых API-операций, русская консоль и примеры JSON. 14 новых автоматизированных регрессий, включая PostgreSQL.
 
-[Полный отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.11.3.md) · [GitHub Issues](https://github.com/Onmaynec/Bastion-Grid/issues)
+[Инструкция](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/POSTURE.md) · [Полный отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.12.0.md) · [#40](https://github.com/Onmaynec/Bastion-Grid/issues/40)
 
-Лабораторный prerelease. Схемы SQLite 6 / PostgreSQL 004, HTTP API и evidence v1/v2 не изменены. Остановите старые процессы, сделайте backup и обновите код без повторного init. SQLite по-прежнему имеет один writer; PostgreSQL сохраняет сериализацию внутри tenant. Измерения на синтетических данных не являются production SLO. Retention, HA/DR и production deployment остаются открытыми задачами.
+Лабораторный prerelease. Схемы SQLite 6 / PostgreSQL 004 прежние; сделайте backup и обновите код без повторного init. Импортированные источники не аутентифицированы. Live CVE/CMDB, webhooks, диапазоны версий, dependency graph, внешние подписи и формальная приёмка остаются за пределами релиза.
