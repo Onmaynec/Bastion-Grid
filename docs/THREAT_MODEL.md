@@ -13,8 +13,8 @@
 | Перезапись изменения кейса | If-Match | test_state_machine_version_and_reason | Нет распределённых писателей |
 | Самосогласование | Сравнение субъектов, независимые 2 голоса | test_self_approval_even_if_role_elevated | OIDC требует acr/auth_time и свежий MFA для привилегий; Local Lab без MFA |
 | Выполнение произвольной команды | Нет dispatcher, allowlist только заявок | test_no_arbitrary_command | Реального response нет |
-| Подмена evidence | Body hash в acquisition audit + content hash | test_tampered_payload_and_metadata | Нет подписи/WORM |
-| Обрезка цепочки | Независимый ожидаемый checkpoint | test_audit_tamper_and_truncation | Доверие к checkpoint внешнее |
+| Подмена evidence | Body hash в acquisition audit + content hash | test_tampered_payload_and_metadata | Offline подписанный vault с 0.12.2; нет физического WORM |
+| Обрезка цепочки | Независимый ожидаемый checkpoint | test_audit_tamper_and_truncation | Pinned head и key из независимого канала; не доказательство свежести до следующего закрепления |
 | XSS | Экранирование и CSP | tools/ui_smoke.py | Базовый прогон CI пройден; полный XSS аудит не выполнен |
 | DoS | Body 1 МиБ, event 16 КиБ, batch 100, login limit | test_bad_event_time_and_oversize | Нет общих tenant quotas, bounded HTTP thread pool |
 
@@ -53,3 +53,15 @@
 ### Явный retention (0.12.1)
 
 Никакого HTTP endpoint удаления или фонового purge. Оператор БД/CLI доверенный; правомочность policy/hold проверяется в транзакции, stale version конфликтует. Обработка и delivery должны быть завершены, receipt и payload хеши совпасть, события с алертами/детекциями или active hold не удаляются. Архив проверяется по отдельно переданному SHA-256; существующая цепочка audit проверяется до prune, prefix checkpoint должен совпасть. Повреждение/перезапись архивного файла, hold или изменённая запись блокируют transaction. Отдельная копия, ACL, шифрование и независимый anchor — ответственность оператора. Runtime PG role не имеет общего DELETE; ограниченная tenant-bound функция не защищает от доверенного владельца БД, способного подделать метаданные. Scope физического освобождения не включает WAL, broker, immutable evidence/SBOM/audit и исторический PostgreSQL outbox.
+
+### Независимый evidence vault (0.12.2)
+
+| Угроза | Механизм / регрессия | Граница |
+|---|---|---|
+| Пересчёт истории после checkpoint | Полный audit prefix и pinned previous receipt; test_vault_rejects_rehashed_source_fork_and_rollback | История до genesis доверена источнику |
+| Замена/удаление подписанного snapshot, rollback | Ed25519 manifest + digest bundle + внешний head; test_vault_detects_intermediate_and_latest_deletion / test_vault_rejects_tampered_signature_and_metadata | Не подтверждает неизвестный более свежий checkpoint |
+| Подделка custody/hold | Сверка actor, case.created/link, legal_hold=true и версий hold audit; test_vault_rejects_unheld_and_forged_provenance | Проверка записанного provenance, не внешняя идентификация человека |
+| Конкурентный seal и прерванная запись | fsync + no-replace hardlink, recovery с известным прошлым head и digest; test_vault_concurrent_writers_do_not_overwrite | Требуется поддерживаемая FS, нет production HA/DR |
+| Подмена ключа | Внешний trust key и проверка fingerprint, tenant; test_vault_rejects_wrong_tenant_key_and_unpinned_head | Компрометация ключа/реестра исключена из гарантий |
+
+Хранитель и проверяющий — отдельные роли эксплуатации, не дополнительные roles в core. Ключ не находится в БД, HTTP или browser. Сам lab не обеспечивает remote WORM/ACL, физическое шифрование, HSM, key rotation или доверенное время. Подписи retention-архивов, контроль состояния broker, полный RFP остаются вне этого объёма.

@@ -1,5 +1,5 @@
 {
-  "release": "0.12.1",
+  "release": "0.12.2",
   "scope": "local-lab",
   "full_rfp_accepted": false,
   "requirements": [
@@ -137,7 +137,8 @@
         "test_sbom_scope_stale_version_and_page",
         "test_09_pg_sbom_reconciliation_and_provenance",
         "test_retention_concurrent_prune_ingest_and_tenant_isolation",
-        "test_10_pg_retention_import_and_scoped_prune"
+        "test_10_pg_retention_import_and_scoped_prune",
+        "test_11_pg_evidence_vault_after_import_and_live_append"
       ],
       "accepted": false
     },
@@ -653,7 +654,8 @@
       "id": "STO-005",
       "status": "partial_lab",
       "tests": [
-        "test_retention_hold_revalidated_at_prune_and_release_cas"
+        "test_retention_hold_revalidated_at_prune_and_release_cas",
+        "test_vault_append_idempotency_holds_and_tenant_sequence_gaps"
       ],
       "accepted": false
     },
@@ -1346,7 +1348,8 @@
         "test_backup_restores_cases_and_evidence",
         "test_live_wal_backup_preserves_posture_and_evidence",
         "test_backup_refuses_existing_destination",
-        "test_cli_backup_legacy_without_migrating_source"
+        "test_cli_backup_legacy_without_migrating_source",
+        "test_vault_recover_receipt_only_one_extension_matching_bundle"
       ],
       "accepted": false
     },
@@ -1435,7 +1438,9 @@
       "status": "partial_lab",
       "tests": [
         "test_audit_tamper_and_truncation",
-        "test_retention_checkpoint_detects_tampered_prefix_and_tail"
+        "test_retention_checkpoint_detects_tampered_prefix_and_tail",
+        "test_vault_rejects_rehashed_source_fork_and_rollback",
+        "test_vault_detects_intermediate_and_latest_deletion"
       ],
       "accepted": false
     },
@@ -1443,7 +1448,9 @@
       "id": "GOV-003",
       "status": "partial_lab",
       "tests": [
-        "test_evidence_export_and_offline_verifier"
+        "test_evidence_export_and_offline_verifier",
+        "test_vault_signed_copy_and_cli_without_database",
+        "test_vault_signed_manifest_must_match_material"
       ],
       "accepted": false
     },
@@ -3020,7 +3027,8 @@
       "id": "EVD-001",
       "status": "partial_lab",
       "tests": [
-        "test_evidence_export_and_offline_verifier"
+        "test_evidence_export_and_offline_verifier",
+        "test_vault_rejects_unheld_and_forged_provenance"
       ],
       "accepted": false
     },
@@ -3030,7 +3038,9 @@
       "tests": [
         "test_tampered_payload_and_metadata",
         "test_verifier_bad_base64_and_size",
-        "test_verifier_sequence_and_duplicate_evidence"
+        "test_verifier_sequence_and_duplicate_evidence",
+        "test_vault_rejects_tampered_signature_and_metadata",
+        "test_vault_rejects_source_digest_mismatch_and_insecure_signing_key"
       ],
       "accepted": false
     },
@@ -3038,7 +3048,9 @@
       "id": "EVD-003",
       "status": "partial_lab",
       "tests": [
-        "test_audit_tamper_and_truncation"
+        "test_audit_tamper_and_truncation",
+        "test_vault_concurrent_writers_do_not_overwrite",
+        "test_vault_rejects_rehashed_source_fork_and_rollback"
       ],
       "accepted": false
     },
@@ -3056,15 +3068,21 @@
     },
     {
       "id": "EVD-006",
-      "status": "not_implemented",
-      "tests": [],
+      "status": "partial_lab",
+      "tests": [
+        "test_vault_rejects_unheld_and_forged_provenance",
+        "test_vault_rejects_forged_retention_hold_history"
+      ],
       "accepted": false
     },
     {
       "id": "EVD-007",
       "status": "partial_lab",
       "tests": [
-        "test_evidence_export_and_offline_verifier"
+        "test_evidence_export_and_offline_verifier",
+        "test_vault_signed_copy_and_cli_without_database",
+        "test_vault_rejects_wrong_tenant_key_and_unpinned_head",
+        "test_11_pg_evidence_vault_after_import_and_live_append"
       ],
       "accepted": false
     },

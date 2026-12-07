@@ -610,5 +610,38 @@ class PostgresTests(unittest.TestCase):
             self.assertEqual(target.retention.status(p)['usage'],{'events':0,'event_bytes':0})
 
 
+
+    def test_11_pg_evidence_vault_after_import_and_live_append(self):
+        from bastion import evidence_vault
+        from bastion.core import ZERO, canonical, digest
+        from test_evidence_vault import write_keys
+        store = self.store(1)
+        p = store.authenticate(store.identity('beta', 'vault-qa', 'auditor'))
+        admin = store.authenticate(store.identity('beta', 'vault-admin', 'admin'))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private, public = write_keys(root)
+            vault = root/'independent'
+            vault.mkdir()
+            source = root/'export.json'
+            bundle = store.export(p)
+            self.assertGreater(len(bundle['evidence']), 0)
+            source.write_text(canonical(bundle), encoding='utf-8')
+            first = evidence_vault.seal(vault, source, 'beta', private, ZERO, digest(bundle))
+            self.assertEqual(first['evidence_count'], len(bundle['evidence']))
+            self.assertEqual(first, evidence_vault.verify_vault(vault, 'beta', public, first['head']))
+            store.retention.hold(admin, 'tenant', '*', active=True, version=0, reason='Vault QA')
+            store.evidence(admin, {'case_id': bundle['evidence'][0]['case_id'],
+                                   'name': 'PG evidence', 'content': 'PG custody'})
+            updated = store.export(p)
+            source.write_text(canonical(updated), encoding='utf-8')
+            second = evidence_vault.seal(vault, source, 'beta', private, first['head'], digest(updated))
+            self.assertEqual(second['retention_active_holds'], 1)
+            self.assertEqual(second['evidence_count'], first['evidence_count']+1)
+            self.assertEqual(second, evidence_vault.verify_vault(vault, 'beta', public, second['head']))
+            with self.assertRaises(Problem):
+                evidence_vault.verify_vault(vault, 'alpha', public, second['head'])
+            store.retention.hold(admin, 'tenant', '*', active=False, version=1, reason='Vault QA complete')
+
 if __name__ == '__main__':
     unittest.main()
