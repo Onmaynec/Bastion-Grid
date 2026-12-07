@@ -1,4 +1,4 @@
-# Матрица реализации 0.12.1
+# Матрица реализации 0.12.2
 
 `partial_lab` — проверен отдельный локальный механизм, но требование целиком не принято. `not_implemented` — реализации нет. Ни один AT или OMEGA E2E не объявлен пройденным.
 
@@ -17,7 +17,7 @@
 | IAM-011 | partial_lab | test_cross_tenant_transition, test_10000_scoped_reads, test_03_rls_and_outbox |
 | IAM-012 | partial_lab | test_role_denial_audited |
 | TEN-001 | partial_lab | test_tenant_from_server_only |
-| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows, test_sbom_cmdb_fixture_immutable_idempotent_and_isolated, test_sbom_scope_stale_version_and_page, test_09_pg_sbom_reconciliation_and_provenance, test_retention_concurrent_prune_ingest_and_tenant_isolation, test_10_pg_retention_import_and_scoped_prune |
+| TEN-002 | partial_lab | test_06_pg_oidc_and_rls, test_10000_scoped_reads, test_search_cursor_and_filter, test_03_rls_and_outbox, test_all_pages_and_scope, test_outbox_concurrent_workers_and_tenant_binding, test_07_pg_gateway_and_delivery, test_batch_cache_isolated_by_tenant_and_round_robin, test_08_pg_parallel_batches_and_scoped_windows, test_sbom_cmdb_fixture_immutable_idempotent_and_isolated, test_sbom_scope_stale_version_and_page, test_09_pg_sbom_reconciliation_and_provenance, test_retention_concurrent_prune_ingest_and_tenant_isolation, test_10_pg_retention_import_and_scoped_prune, test_11_pg_evidence_vault_after_import_and_live_append |
 | TEN-003 | not_implemented |  |
 | TEN-004 | not_implemented |  |
 | TEN-005 | partial_lab | test_quota_concurrency_cannot_oversubscribe, test_one_tenant_quota_does_not_block_another, test_capacity_concurrent_tenant_and_restart, test_retention_byte_limit_multibyte_concurrent_load |
@@ -87,7 +87,7 @@
 | STO-002 | not_implemented |  |
 | STO-003 | partial_lab | test_retention_prune_archive_receipt_duplicate_and_sequence, test_retention_audit_ledger_cleanup_preserves_chain_and_holds |
 | STO-004 | not_implemented |  |
-| STO-005 | partial_lab | test_retention_hold_revalidated_at_prune_and_release_cas |
+| STO-005 | partial_lab | test_retention_hold_revalidated_at_prune_and_release_cas, test_vault_append_idempotency_holds_and_tenant_sequence_gaps |
 | STO-006 | not_implemented |  |
 | STO-007 | not_implemented |  |
 | STO-008 | not_implemented |  |
@@ -189,7 +189,7 @@
 | OPS-002 | not_implemented |  |
 | OPS-003 | not_implemented |  |
 | OPS-004 | not_implemented |  |
-| OPS-005 | partial_lab | test_04_backup_restore, test_backup_restores_cases_and_evidence, test_live_wal_backup_preserves_posture_and_evidence, test_backup_refuses_existing_destination, test_cli_backup_legacy_without_migrating_source |
+| OPS-005 | partial_lab | test_04_backup_restore, test_backup_restores_cases_and_evidence, test_live_wal_backup_preserves_posture_and_evidence, test_backup_refuses_existing_destination, test_cli_backup_legacy_without_migrating_source, test_vault_recover_receipt_only_one_extension_matching_bundle |
 | OPS-006 | not_implemented |  |
 | OPS-007 | partial_lab | test_idle_heartbeat_and_worker_failure_recovery, test_worker_stale_and_starting, test_readiness_storage_queue_and_disk_degradation |
 | OPS-008 | not_implemented |  |
@@ -199,8 +199,8 @@
 | OPS-012 | partial_lab | test_disk_guard_does_not_remove_history_or_spend_quota, test_storage_capacity_atomic_batch_and_duplicate, test_readiness_storage_queue_and_disk_degradation, test_retention_byte_limit_multibyte_concurrent_load, test_retention_transaction_rolls_back_after_delete_and_archive_reusable |
 | OPS-013 | not_implemented |  |
 | GOV-001 | partial_lab | test_role_denial_audited |
-| GOV-002 | partial_lab | test_audit_tamper_and_truncation, test_retention_checkpoint_detects_tampered_prefix_and_tail |
-| GOV-003 | partial_lab | test_evidence_export_and_offline_verifier |
+| GOV-002 | partial_lab | test_audit_tamper_and_truncation, test_retention_checkpoint_detects_tampered_prefix_and_tail, test_vault_rejects_rehashed_source_fork_and_rollback, test_vault_detects_intermediate_and_latest_deletion |
+| GOV-003 | partial_lab | test_evidence_export_and_offline_verifier, test_vault_signed_copy_and_cli_without_database, test_vault_signed_manifest_must_match_material |
 | GOV-004 | not_implemented |  |
 | GOV-005 | partial_lab | test_retention_opt_in_policy_version_and_permissions, test_retention_stale_policy_record_and_tampered_archive |
 | GOV-006 | not_implemented |  |
@@ -462,13 +462,13 @@
 | MLS-008 | not_implemented |  |
 | MLS-009 | not_implemented |  |
 | MLS-010 | not_implemented |  |
-| EVD-001 | partial_lab | test_evidence_export_and_offline_verifier |
-| EVD-002 | partial_lab | test_tampered_payload_and_metadata, test_verifier_bad_base64_and_size, test_verifier_sequence_and_duplicate_evidence |
-| EVD-003 | partial_lab | test_audit_tamper_and_truncation |
+| EVD-001 | partial_lab | test_evidence_export_and_offline_verifier, test_vault_rejects_unheld_and_forged_provenance |
+| EVD-002 | partial_lab | test_tampered_payload_and_metadata, test_verifier_bad_base64_and_size, test_verifier_sequence_and_duplicate_evidence, test_vault_rejects_tampered_signature_and_metadata, test_vault_rejects_source_digest_mismatch_and_insecure_signing_key |
+| EVD-003 | partial_lab | test_audit_tamper_and_truncation, test_vault_concurrent_writers_do_not_overwrite, test_vault_rejects_rehashed_source_fork_and_rollback |
 | EVD-004 | not_implemented |  |
 | EVD-005 | not_implemented |  |
-| EVD-006 | not_implemented |  |
-| EVD-007 | partial_lab | test_evidence_export_and_offline_verifier |
+| EVD-006 | partial_lab | test_vault_rejects_unheld_and_forged_provenance, test_vault_rejects_forged_retention_hold_history |
+| EVD-007 | partial_lab | test_evidence_export_and_offline_verifier, test_vault_signed_copy_and_cli_without_database, test_vault_rejects_wrong_tenant_key_and_unpinned_head, test_11_pg_evidence_vault_after_import_and_live_append |
 | EVD-008 | not_implemented |  |
 | EVD-009 | not_implemented |  |
 | EVD-010 | not_implemented |  |

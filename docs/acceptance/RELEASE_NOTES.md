@@ -1,10 +1,10 @@
-## BASTION GRID 0.12.1 — Retention & Storage Management
+## BASTION GRID 0.12.2 — Trusted Evidence & Integrity
 
-- Opt-in срок хранения обработанных, доставленных и не связанных с алертами событий, отдельный срок для доставленного audit ledger. Audit/evidence/SBOM и незавершённая доставка защищены.
-- Tenant/asset/event legal hold, версии политики, dry-run, эксклюзивный JSON-архив, SHA-256 и audit checkpoint. Только явный prune после повторной проверки; rollback при любом несоответствии (#22).
-- Архивные Event ID/digest/sequence остаются в tombstones; duplicate replay не создаёт новую запись и детекцию. Отдельный UTF-8 byte limit и счётчики в «Телеметрии».
-- SQLite 7, PostgreSQL 005, импорт SQLite 3–7 с сохранением архивных маркеров и sequence. 14 новых тестов, включая конкурентную нагрузку, backup/restart и PostgreSQL.
+- Offline Ed25519 checkpoint и независимое хранение полного evidence v2 export. Manifest и цепочка receipt связывают tenant, audit prefix, canonical SHA-256, evidence и legal hold. Точный source digest и предыдущий head обязательны (#28).
+- Подмена, пересчёт закреплённой истории, rollback, удаление файлов, иной tenant/ключ и нарушение provenance/hold блокируют проверку. Безопасное add-only хранилище, конфликт writer, повтор и ограниченное восстановление receipt.
+- Независимая CLI-проверка без БД, credentials и приватного ключа; inspect явно unanchored. Браузер сохраняет исходный HTTP-экспорт без округления чисел; он остаётся неподписанным, SQLite 7 / PostgreSQL 005 и v1/v2 verifier совместимы.
+- 20 новых регрессий, включая PostgreSQL, Chromium download и отрицательные криптографические сценарии.
 
-[Инструкция](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/RETENTION.md) · [Отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.12.1.md) · [#22](https://github.com/Onmaynec/Bastion-Grid/issues/22)
+[Инструкция](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/runbooks/EVIDENCE_VAULT.md) · [Отчёт](https://github.com/Onmaynec/Bastion-Grid/blob/main/docs/acceptance/REPORT-0.12.2.md) · [#28](https://github.com/Onmaynec/Bastion-Grid/issues/28)
 
-Local Lab prerelease. Остановите процессы, сохраните backup и broker journal, примените миграции без повторного init. Retention выключена по умолчанию; архивы хранятся отдельно, не шифруются автоматически. Физические квоты, внешняя WORM/подпись, cleanup защищённой истории и полная промышленная приёмка не заявлены.
+Local Lab prerelease. Backup и vault храните отдельно; миграций нет. Требуется отдельный доверенный хранитель, независимый реестр head и публичных ключей. Файловый add-only vault не является физическим WORM/KMS/TSA; промышленная приёмка не заявлена.

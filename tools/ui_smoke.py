@@ -43,6 +43,11 @@ def verify_ui(args, directory, output):
                                 '--output',str(directory/'demo-evidence.json')], check=True)
             # Safe processor fault fixture: no failure injection endpoint exists in the product API.
             principal = server.store.authenticate(credentials['operator']['token'])
+            # JSON.parse/stringify in a browser can silently round int64 and
+            # convert 1.0 to 1, invalidating a canonical audit hash.
+            with server.store.tx() as db:
+                server.store.audit(db, principal, 'test.export_numeric_fixture', 'synthetic',
+                                   {'float': 1.0, 'int64': 9007199254740993})
             asset = server.store.list(principal, 'assets')[0]
             original = server.store.detect_event
             def controlled_failure(db, row):
@@ -98,6 +103,19 @@ def verify_ui(args, directory, output):
                     assert not page.locator('#content [role="alert"]').count()
                     assert page.locator('#notice').is_hidden()
                     page.screenshot(path=str(output/f'section-{key}.png'),full_page=True)
+                page.locator('[data-page="audit"]').click()
+                page.get_by_text('Исходный экспорт не подписан.', exact=False).wait_for()
+                with page.expect_download() as downloaded:
+                    page.locator('[data-action="export"]').click()
+                exported = directory/'browser-evidence.json'
+                downloaded.value.save_as(str(exported))
+                from bastion.evidence_vault import inspect_bundle
+                checked = inspect_bundle(exported, principal['tenant'])
+                assert checked['valid'] and checked['trust']=='unanchored-source' and checked['evidence_count']>=1
+                rows = json.loads(exported.read_text(encoding='utf-8'))['audit']
+                details = next(r['body']['details'] for r in rows if r['body']['action']=='test.export_numeric_fixture')
+                assert type(details['float']) is float and details['int64']==9007199254740993
+                expect(page.locator('#notice')).to_contain_text('Неподписанный экспорт')
                 # Hold an earlier navigation response until a newer page has rendered.
                 held = []
                 page.route('**/api/v1/alerts',lambda route: held.append(route))

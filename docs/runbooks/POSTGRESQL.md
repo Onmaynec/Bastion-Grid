@@ -81,3 +81,5 @@ GET коллекции принимают limit=1..500 (default 500), after=next
 
 
 При переходе на 0.12.1 после backup примените migration 005. Роль runtime не получает общего DELETE на events, audit или ledger. Tenant-bound функция retention проверяет eligible retirement и применяется только после проверки архива серверным кодом. См. [RETENTION](RETENTION.md).
+
+В 0.12.2 schema 005 не меняется. Export v2 из привязанного tenant после импорта/restore можно закрепить через независимый [evidence-vault](EVIDENCE_VAULT.md); для проверки копии DSN не нужен. Сохраняйте vault, trust key и pinned head отдельно от backup БД.

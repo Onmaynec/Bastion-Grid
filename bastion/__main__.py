@@ -43,6 +43,16 @@ def main():
     verify_cmd = sub.add_parser('verify', help='Независимая проверка экспорта')
     verify_cmd.add_argument('bundle')
     verify_cmd.add_argument('--checkpoint')
+    vault = sub.add_parser('evidence-vault', help='Независимые подпись и проверка evidence (без БД)')
+    vault.add_argument('operation', choices=['inspect', 'seal', 'verify', 'recover'])
+    vault.add_argument('--vault', help='Существующий отдельный каталог для одного tenant')
+    vault.add_argument('--tenant', required=True)
+    vault.add_argument('--bundle', help='Исходный evidence v2 JSON')
+    vault.add_argument('--private-key', help='Отдельный Ed25519 PEM только на стороне хранителя')
+    vault.add_argument('--public-key', help='Публичный Ed25519 PEM из доверенного канала')
+    vault.add_argument('--previous', help='Независимо сохранённый предыдущий receipt (64 hex)')
+    vault.add_argument('--head', help='Независимо сохранённый ожидаемый receipt (64 hex)')
+    vault.add_argument('--bundle-sha256', help='Ожидаемый canonical bundle SHA-256 из независимого канала (seal/recover)')
     backup = sub.add_parser('backup', help='Согласованный SQLite backup')
     backup.add_argument('destination')
     revoke = sub.add_parser('revoke', help='Отозвать лабораторную учётную запись')
@@ -98,6 +108,15 @@ def main():
             print(json.dumps({'valid': False, 'error_code': error.code if isinstance(error, Problem) else 'invalid_bundle'}))
             raise SystemExit(1) from None
         print(json.dumps(result, indent=2))
+        return
+    if args.command == 'evidence-vault':
+        from .evidence_vault import cli
+        try:
+            result = cli(args)
+        except Problem as error:
+            print(json.dumps({'valid': False, 'error_code': error.code}, ensure_ascii=False))
+            raise SystemExit(1) from None
+        print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     if args.command=='retention' and args.operation=='verify':
         from .retention import load_archive

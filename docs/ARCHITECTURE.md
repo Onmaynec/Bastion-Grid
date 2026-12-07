@@ -43,7 +43,7 @@ HTTP-клиенты используют случайные ключи; БД х�
 
 Экспорт читается из одного snapshot. Audit связывает prev_hash и канонический JSON тела. Запись acquisition содержит hash всего evidence object. Verifier проверяет цепочку, checkpoint, комплектность evidence, размеры, хеши содержимого и acquisition link. Алгоритм канонизации: сортировка ключей Python JSON, UTF-8, без пробелов и nonfinite numbers; это локальный формат, не декларация соответствия RFC 8785.
 
-Локальный checkpoint можно передать `verify --checkpoint`. Без независимого доверия к нему экспорт является самопроверяемым, но не аутентифицированным. KMS, цифровая подпись, WORM и защищённые часы — отдельная поставка.
+Локальный checkpoint можно передать `verify --checkpoint`. Без независимого доверия к нему экспорт является самопроверяемым, но не аутентифицированным. С 0.12.2 отдельный offline vault закрепляет v2 экспорт Ed25519 manifest; WORM, KMS и защищённые часы остаются вне Local Lab.
 
 ## Разделение при дальнейшем развитии
 
@@ -134,3 +134,9 @@ SQLite 7 / PostgreSQL 005: retention_policy, retention_holds, retention_archives
 Локальный оператор проходит plan → archive → verify → prune. В read snapshot выбираются до 100 допустимых записей одного класса и полные receipt/payload, вычисляется audit prefix checkpoint. Новый файл записывается эксклюзивно и fsync; архив имеет SHA-256 полного канонического JSON. В write-транзакции повторно проверяются вся цепочка audit и прежняя контрольная точка, текущая версия политики, legal hold, возраст, ссылки, receipt и байтовая идентичность записей. Все маркеры и удаления фиксируются атомарно с записью retention.pruned. PostgreSQL runtime не имеет общего DELETE на events/ledger; tenant-bound SECURITY DEFINER функция проверяет условия и маркер под advisory lock. При импорте маркеры переносятся до audit/events, чтобы trigger не восстановил удалённый ledger.
 
 Audit и его PostgreSQL outbox остаются append-only, evidence/SBOM/cases и связанные события защищены. Срок delivery audit регулирует только done ledger, не исходный audit. Архивы не являются WORM; нет автоматического purge, физического перемещения по storage tiers, гарантии дисковых квот или erasure. Tombstones растут и остаются для дедупликации. [Инструкция](runbooks/RETENTION.md).
+
+### Независимый evidence vault (0.12.2)
+
+Сервер отдаёт полный v2 snapshot с signature=null. Внешний хранитель получает файл и canonical SHA-256 разными доверенными каналами. CLI не создаёт Store и не принимает ключ через HTTP. Manifest подписывается Ed25519 с отдельным domain tag; в подпись входят tenant, порядковый номер, предыдущий receipt, checkpoint, последняя audit sequence/hash, счётчики, digest полного bundle и локальное время. Каждый новый snapshot должен строго продолжать сохранённый audit prefix. Receipt — digest manifest+signature, latest receipt закрепляется вне vault. Проверяющий с доверенным PEM и ожидаемым head проверяет все записи, цепочки, legal hold и provenance без доступа к серверу.
+
+Файловый lab-каталог выделяется оператором на независимом носителе. Publication через fsync временного файла и no-replace hardlink; concurrent seal не перезаписывает историю. Только добавление, никаких delete/update/release evidence hold. Recover проверяет только одно подписанное продолжение прошлого закреплённого head с заранее известным SHA-256. 32 МиБ bundle, 1024 записи / 512 МиБ суммарно; полный snapshot дублирует данные. Привилегированный владелец FS может удалить файлы, но не пройти проверку по ранее закреплённому head. Не физический WORM, не удалённый сервис, не KMS/TSA и не подтверждение истории до genesis. [Runbook](runbooks/EVIDENCE_VAULT.md).

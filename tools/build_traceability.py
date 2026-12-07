@@ -121,6 +121,18 @@ PARTIAL['ING-004'].append('test_retention_prune_archive_receipt_duplicate_and_se
 PARTIAL['OPS-012'].extend(['test_retention_byte_limit_multibyte_concurrent_load','test_retention_transaction_rolls_back_after_delete_and_archive_reusable'])
 PARTIAL['GOV-002'].append('test_retention_checkpoint_detects_tampered_prefix_and_tail')
 
+# v0.12.2: independent local signed vault, not production WORM/KMS/TSA or formal custody acceptance.
+PARTIAL['GOV-002'].extend(['test_vault_rejects_rehashed_source_fork_and_rollback','test_vault_detects_intermediate_and_latest_deletion'])
+PARTIAL['GOV-003'].extend(['test_vault_signed_copy_and_cli_without_database','test_vault_signed_manifest_must_match_material'])
+PARTIAL['EVD-001'].append('test_vault_rejects_unheld_and_forged_provenance')
+PARTIAL['EVD-002'].extend(['test_vault_rejects_tampered_signature_and_metadata','test_vault_rejects_source_digest_mismatch_and_insecure_signing_key'])
+PARTIAL['EVD-003'].extend(['test_vault_concurrent_writers_do_not_overwrite','test_vault_rejects_rehashed_source_fork_and_rollback'])
+PARTIAL['EVD-006']=['test_vault_rejects_unheld_and_forged_provenance','test_vault_rejects_forged_retention_hold_history']
+PARTIAL['EVD-007'].extend(['test_vault_signed_copy_and_cli_without_database','test_vault_rejects_wrong_tenant_key_and_unpinned_head','test_11_pg_evidence_vault_after_import_and_live_append'])
+PARTIAL['STO-005'].append('test_vault_append_idempotency_holds_and_tenant_sequence_gaps')
+PARTIAL['OPS-005'].append('test_vault_recover_receipt_only_one_extension_matching_bundle')
+PARTIAL['TEN-002'].append('test_11_pg_evidence_vault_after_import_and_live_append')
+
 def build():
     source=json.loads(Path('spec/requirements-r2.json').read_text(encoding='utf-8'))
     records=[]

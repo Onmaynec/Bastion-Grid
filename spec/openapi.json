@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BASTION GRID local lab API",
-    "version": "0.12.1",
+    "version": "0.12.2",
     "description": "Контракт реализованного лабораторного подмножества. Отличия маршрутов от целевого RFP — ADR-004. Не production API."
   },
   "servers": [
@@ -5730,7 +5730,7 @@
     "/api/v1/evidence/export": {
       "get": {
         "operationId": "get_evidence_export",
-        "summary": "Экспорт без цифровой подписи",
+        "summary": "Исходный экспорт без подписи; независимое закрепление выполняется offline через evidence-vault",
         "responses": {
           "200": {
             "description": "Операция завершена",

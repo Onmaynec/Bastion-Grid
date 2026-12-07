@@ -1,5 +1,12 @@
 # История изменений
 
+## 0.12.2 — Trusted Evidence & Integrity
+
+- Offline Ed25519 checkpoint manifest, независимый tenant-specific append-only vault, chain receipt и обязательный внешний head; проверка полного evidence v2 bundle и SHA-256 из отдельного канала (#28).
+- Проверка audit prefix, acquisition actor, case link, content/metadata и legal hold; отклонение fork, rollback, удаления хвоста и подмены. Без перезаписи; atomic hardlink, conflict, idempotent retry и ограниченный recovery receipt.
+- CLI inspect/seal/verify/recover без БД, явная маркировка и сохранение исходных байтов HTTP-экспорта (без потери int64/float через JSON.stringify), runbook, 20 регрессий и Chromium-проверка download. Старый verifier и схемы БД не изменены.
+- Local Lab, не физический WORM, KMS/TSA или production custody service.
+
 ## 0.12.1 — Retention & Storage Management
 
 - Opt-in policy по классам событий и доставленного audit ledger; legal hold tenant/asset/event, dry-run, архив с SHA-256 и проверяемым checkpoint, явный prune (#22).

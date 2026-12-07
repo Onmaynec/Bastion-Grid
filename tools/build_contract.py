@@ -221,7 +221,7 @@ for route,request,label in [('cmdb','CMDBBinding','CMDB привязки'),('fee
     endpoint(path,'post',label+' (неизменяемые записи)',request,'SBOMScanReceipt' if route=='scans' else 'Resource')
     endpoint(path+'/{id}','get',label+' (документ и происхождение)',response='Resource')
 endpoint('responses/{id}/approvals','post','Независимый голос согласования','Empty',version=True)
-endpoint('evidence/export','get','Экспорт без цифровой подписи',response='Bundle')
+endpoint('evidence/export','get','Исходный экспорт без подписи; независимое закрепление выполняется offline через evidence-vault',response='Bundle')
 endpoint('session','post','Лабораторный вход','SessionInput','Session',anonymous=True)
 endpoint('session','get','Текущий сеанс',response='Session')
 endpoint('logout','post','Завершить текущий сеанс','Empty','Logout')
