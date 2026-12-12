@@ -1,5 +1,5 @@
 # Optional PostgreSQL laboratory profile (Python 3.12).
-psycopg==3.3.9
+psycopg==3.3.10
 psycopg-binary==3.3.9
 psycopg-pool==3.3.3
 typing-extensions==4.16.0
